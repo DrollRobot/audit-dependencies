@@ -7,14 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-05 - Initial release
+
 ### Added
 
-- `audit-dependencies`: finds known-vulnerable versions a project allows. It
-  checks every version each dependency line in `pyproject.toml` allows, and
-  whether any package that depends on a transitive dependency allows a
-  vulnerable version of it. `--fix` refreshes `uv.lock`, raises the floors past
-  the vulnerable versions, and adds a floor for each such transitive dependency
-  to the dependency list that installs it, removing that floor once nothing
-  needs it.
+- `audit-dependencies` checks every version a uv project's dependency lines allow for known
+  vulnerabilities, not only the locked version.
+- `--fix` raises version floors past vulnerable versions, adds floors for transitive
+  dependencies that need one, and refreshes `uv.lock`.
+- `--format json` prints the report as JSON.
 
-[Unreleased]: https://github.com/DrollRobot/audit-dependencies/commits/HEAD
+[Unreleased]: https://github.com/DrollRobot/audit-dependencies/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/DrollRobot/audit-dependencies/releases/tag/v0.1.0
