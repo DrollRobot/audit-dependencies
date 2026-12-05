@@ -12,11 +12,11 @@ dependencies = [
 [dependency-groups]
 docs = [
     "mkdocs>=1.6,<2",
-    "mkdocs-material>=9.7.7,<10",  # GHSA-xvg9-69gf-fjrf
+    "mkdocs-material>=9.7.7,<10",
     "mkdocstrings[python]>=1.0.4,<2",
 ]
 test = [
-    "pytest>=9.0.3,<10",  # GHSA-6w46-j5rx-g56g
+    "pytest>=9.0.3,<10",
     "pytest-cov>=7.1,<8",
 ]
 secrets = [
@@ -32,14 +32,6 @@ dev = [
     "pre-commit-hooks>=6.0,<7",
     "ruff>=0.17,<0.18",
     "vulture>=2.16,<3",
-]
-
-[tool.uv]
-# Oldest uv that can install Python 3.14
-required-version = ">=0.13.7"
-constraint-dependencies = [
-    "cryptography>=50.0.0",  # prune when upstream requires it
-    "virtualenv>=21.14.9",  # prune when upstream requires it
 ]
 
 # [tool.uv.sources]

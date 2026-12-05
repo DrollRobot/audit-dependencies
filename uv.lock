@@ -2,12 +2,6 @@ version = 1
 revision = 5
 requires-python = "==3.14.*"
 
-[manifest]
-constraints = [
-    { name = "cryptography", specifier = ">=50.0.0" },
-    { name = "virtualenv", specifier = ">=21.14.9" },
-]
-
 [[package]]
 name = "ast-serialize"
 version = "0.13.1"
