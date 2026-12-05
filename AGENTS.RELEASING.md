@@ -16,9 +16,6 @@ Use only the commands below for this section. Do not run other audit tools.
    ```
    uv run audit-dependencies --fix
    ```
-   This runs the command from this repo's source. It starts with `uv lock --upgrade`. The
-   pre-commit hooks run through `uv run`, so this updates them too.
-
    Follow the "Next steps" at the end of its report, with these limits:
    - Bring every item marked "Needs a decision", every line under "Held back
      by upper bounds", and any `ERROR:` to the user, with the report's text
