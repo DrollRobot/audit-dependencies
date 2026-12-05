@@ -153,8 +153,3 @@ def _require_disposable_remote(request: pytest.FixtureRequest) -> None:
             "scripts/mark_remote_disposable.py and AGENTS.TESTING.md).",
             pytrace=False,
         )
-
-
-# ---------------------------------------------------------------------------
-# FIXME: add project-specific fixtures below
-# ---------------------------------------------------------------------------
