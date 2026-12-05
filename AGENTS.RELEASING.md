@@ -10,74 +10,33 @@
 
 ## Refresh and audit dependencies
 
-1. **Audit dependency floors for known-vulnerable versions:**
-   ```
-   uv audit --resolution lowest-direct
-   ```
-   For any advisory reported, raise that dependency's floor in
-   `[project.dependencies]` (or its dependency group) to the fixed version.
-   If `uv lock` then fails, see step 4.
+Use only the commands below for this section. Do not run other audit tools.
 
-2. **Refresh the lockfile** within existing pyproject.toml bounds. The
-   pre-commit hooks run from the venv, so this updates them too:
+1. **Refresh, audit and fix:**
    ```
-   uv lock --upgrade
+   uv run audit-dependencies --fix
    ```
+   This runs the command from this repo's source. It starts with `uv lock --upgrade`. The
+   pre-commit hooks run through `uv run`, so this updates them too.
 
-3. **Surface upgrades still blocked by version bounds:**
-   ```
-   uv tree --outdated --depth 1 --all-groups   # direct deps only
-   ```
-   Any package still annotated with a newer `(latest: ...)` version is held back
-   by an upper bound in pyproject.toml (usually a new major release).
+   Follow the "Next steps" at the end of its report, with these limits:
+   - Bring every item marked "Needs a decision", every line under "Held back
+     by upper bounds", and any `ERROR:` to the user, with the report's text
+     for it. Do not resolve them yourself.
+   - Do not change the floors the command sets, raise upper bounds, or add
+     `[tool.uv] override-dependencies` without the user's approval.
 
-   `uv tree` does not check two kinds of dependency. Check them by hand:
-   - **Git dependencies:** the `tag` in `[tool.uv.sources]` sets the version. For
-      each one, list the repo's tags, newest first, and compare the first to the
-      pinned tag:
-      ```
-      git ls-remote --tags --refs --sort=-v:refname <repo url>
-      ```
-   - **Build backend:** `uv tree` does not list `[build-system] requires`. Print
-      the newest `uv-build`, and compare it to the `uv_build` bound there:
-      ```
-      echo uv-build | uv pip compile - --no-header --no-annotate --quiet
-      ```
-
-   Report each upgrade this step finds to the user for a decision. Do not raise
-   version bounds or change pinned tags without consulting the user.
-
-4. **Audit for known vulnerabilities:**
+2. **Cross-check with uv audit:**
    ```
-   uv audit
+   uv audit --locked
    ```
-   If a vulnerability is reported, fix it at the resolver-input layer:
-   - Direct dependency: raise its version floor in `[project.dependencies]`
-      (or its dependency group) to the patched version.
-   - Transitive dependency: add a floor to `[tool.uv] constraint-dependencies`,
-      with the advisory ID in a comment:
-      ```toml
-      [tool.uv]
-      constraint-dependencies = [
-         "somepkg>=1.2.3",  # GHSA-xxxx/CVE-2026-xxxx; prune when upstream requires it
-      ]
-      ```
-   - Then re-lock and re-run until clean:
-      ```
-      uv lock
-      uv audit
-      ```
-   If the new floor makes `uv lock` fail, the error names one of two causes:
-   - Another dependency still pins the vulnerable range. Upgrade that
-      dependency if possible; otherwise stop and consult the user before
-      considering `[tool.uv] override-dependencies`, which forces past the
-      conflicting pin at the cost of ignoring it.
-   - The fixed version needs a newer Python than `requires-python` allows.
-      Never keep the vulnerable version to keep Python support. Stop and
-      consult the user, then raise `requires-python` only as far as the fix
-      needs, with the advisory ID in a comment.
+   This is a second check of the locked versions, as insurance. It should find
+   nothing that `audit-dependencies` did not already report. The warning that
+   `uv audit` is experimental is expected. Report to the user anything it finds
+   that `audit-dependencies` did not, including deprecated or quarantined
+   packages. Do not fix these yourself.
 
-5. **Install the final lockfile and test:**
+3. **Install the final lockfile and test:**
    ```
    uv sync --all-groups --all-extras     # install the refreshed lockfile
    ```
@@ -86,9 +45,8 @@
 
 ## Review/Update Documentation
 
-- If there have been any user-facing changes to the package, review the README.md
-   and all .md files in the root of docs/. Consult the user if anything should be
-   added/removed/updated.
+- Review the README.md and if it exists, documentation in docs/. Consult the user
+   if anything should be added/removed/updated.
 - Don't review or modify files in docs/reference. (built by mkdocs)
 - Build the docs and fix any warnings:
    ```
