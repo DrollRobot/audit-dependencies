@@ -1,5 +1,5 @@
 site_name: audit-dependencies
-site_description: Check a uv project's dependencies for versions with known vulnerabilities.
+site_description: A tool for finding vulnerable versions of dependencies in pyproject.toml, and automatically lifting version floors.
 repo_url: https://github.com/DrollRobot/audit-dependencies
 
 theme:
