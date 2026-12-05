@@ -76,28 +76,54 @@ dependencies = [
 
 [package.dev-dependencies]
 dev = [
+    { name = "certifi" },
     { name = "debugpy" },
     { name = "detect-secrets" },
+    { name = "filelock" },
+    { name = "idna" },
+    { name = "jinja2" },
+    { name = "markdown" },
     { name = "mkdocs" },
     { name = "mkdocs-material" },
     { name = "mkdocstrings", extra = ["python"] },
     { name = "mypy" },
     { name = "pre-commit" },
     { name = "pre-commit-hooks" },
+    { name = "pygments" },
+    { name = "pymdown-extensions" },
     { name = "pytest" },
     { name = "pytest-cov" },
+    { name = "pyyaml" },
+    { name = "requests" },
     { name = "ruff" },
+    { name = "urllib3" },
+    { name = "virtualenv" },
     { name = "vulture" },
 ]
 docs = [
+    { name = "certifi" },
+    { name = "idna" },
+    { name = "jinja2" },
+    { name = "markdown" },
     { name = "mkdocs" },
     { name = "mkdocs-material" },
     { name = "mkdocstrings", extra = ["python"] },
+    { name = "pygments" },
+    { name = "pymdown-extensions" },
+    { name = "pyyaml" },
+    { name = "requests" },
+    { name = "urllib3" },
 ]
 secrets = [
+    { name = "certifi" },
     { name = "detect-secrets" },
+    { name = "idna" },
+    { name = "pyyaml" },
+    { name = "requests" },
+    { name = "urllib3" },
 ]
 test = [
+    { name = "pygments" },
     { name = "pytest" },
     { name = "pytest-cov" },
 ]
@@ -110,26 +136,54 @@ requires-dist = [
 
 [package.metadata.requires-dev]
 dev = [
+    { name = "certifi", specifier = ">=2026.10.18" },
     { name = "debugpy", specifier = ">=1.8,<2" },
     { name = "detect-secrets", specifier = ">=1.5,<2" },
+    { name = "filelock", specifier = ">=4.2.1" },
+    { name = "idna", specifier = ">=3.15" },
+    { name = "jinja2", specifier = ">=3.1.6" },
+    { name = "markdown", specifier = ">=3.8.1" },
     { name = "mkdocs", specifier = ">=1.6,<2" },
     { name = "mkdocs-material", specifier = ">=9.7.7,<10" },
     { name = "mkdocstrings", extras = ["python"], specifier = ">=1.0.4,<2" },
     { name = "mypy", specifier = ">=2.1,<3" },
     { name = "pre-commit", specifier = ">=4.6,<5" },
     { name = "pre-commit-hooks", specifier = ">=6.0,<7" },
+    { name = "pygments", specifier = ">=2.20.0" },
+    { name = "pymdown-extensions", specifier = ">=11.0.1" },
     { name = "pytest", specifier = ">=9.0.3,<10" },
     { name = "pytest-cov", specifier = ">=7.1,<8" },
+    { name = "pyyaml", specifier = ">=5.4" },
+    { name = "requests", specifier = ">=2.33.0" },
     { name = "ruff", specifier = ">=0.17,<0.18" },
+    { name = "urllib3", specifier = ">=2.8.0" },
+    { name = "virtualenv", specifier = ">=21.14.13" },
     { name = "vulture", specifier = ">=2.16,<3" },
 ]
 docs = [
+    { name = "certifi", specifier = ">=2026.10.18" },
+    { name = "idna", specifier = ">=3.15" },
+    { name = "jinja2", specifier = ">=3.1.6" },
+    { name = "markdown", specifier = ">=3.8.1" },
     { name = "mkdocs", specifier = ">=1.6,<2" },
     { name = "mkdocs-material", specifier = ">=9.7.7,<10" },
     { name = "mkdocstrings", extras = ["python"], specifier = ">=1.0.4,<2" },
+    { name = "pygments", specifier = ">=2.20.0" },
+    { name = "pymdown-extensions", specifier = ">=11.0.1" },
+    { name = "pyyaml", specifier = ">=5.4" },
+    { name = "requests", specifier = ">=2.33.0" },
+    { name = "urllib3", specifier = ">=2.8.0" },
 ]
-secrets = [{ name = "detect-secrets", specifier = ">=1.5,<2" }]
+secrets = [
+    { name = "certifi", specifier = ">=2026.10.18" },
+    { name = "detect-secrets", specifier = ">=1.5,<2" },
+    { name = "idna", specifier = ">=3.15" },
+    { name = "pyyaml", specifier = ">=5.4" },
+    { name = "requests", specifier = ">=2.33.0" },
+    { name = "urllib3", specifier = ">=2.8.0" },
+]
 test = [
+    { name = "pygments", specifier = ">=2.20.0" },
     { name = "pytest", specifier = ">=9.0.3,<10" },
     { name = "pytest-cov", specifier = ">=7.1,<8" },
 ]

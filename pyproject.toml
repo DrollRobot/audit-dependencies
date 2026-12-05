@@ -14,13 +14,28 @@ docs = [
     "mkdocs>=1.6,<2",
     "mkdocs-material>=9.7.7,<10",
     "mkdocstrings[python]>=1.0.4,<2",
+    "certifi>=2026.10.18",  # added by audit-dependencies
+    "idna>=3.15",  # added by audit-dependencies
+    "jinja2>=3.1.6",  # added by audit-dependencies
+    "markdown>=3.8.1",  # added by audit-dependencies
+    "pygments>=2.20.0",  # added by audit-dependencies
+    "pymdown-extensions>=11.0.1",  # added by audit-dependencies
+    "pyyaml>=5.4",  # added by audit-dependencies
+    "requests>=2.33.0",  # added by audit-dependencies
+    "urllib3>=2.8.0",  # added by audit-dependencies
 ]
 test = [
     "pytest>=9.0.3,<10",
     "pytest-cov>=7.1,<8",
+    "pygments>=2.20.0",  # added by audit-dependencies
 ]
 secrets = [
     "detect-secrets>=1.5,<2",
+    "certifi>=2026.10.18",  # added by audit-dependencies
+    "idna>=3.15",  # added by audit-dependencies
+    "pyyaml>=5.4",  # added by audit-dependencies
+    "requests>=2.33.0",  # added by audit-dependencies
+    "urllib3>=2.8.0",  # added by audit-dependencies
 ]
 dev = [
     {include-group = "docs"},
@@ -32,6 +47,8 @@ dev = [
     "pre-commit-hooks>=6.0,<7",
     "ruff>=0.17,<0.18",
     "vulture>=2.16,<3",
+    "filelock>=4.2.1",  # added by audit-dependencies
+    "virtualenv>=21.14.13",  # added by audit-dependencies
 ]
 
 # [tool.uv.sources]
@@ -118,3 +135,16 @@ paths = [
 min_confidence = 60
 ignore_names = [
 ]
+
+[tool.audit-dependencies.transitive]
+certifi = { safe-floor = "2026.10.18", used-by = ["detect-secrets", "mkdocs-material"] }
+filelock = { safe-floor = "4.2.1", used-by = ["pre-commit"] }
+idna = { safe-floor = "3.15", used-by = ["detect-secrets", "mkdocs-material"] }
+jinja2 = { safe-floor = "3.1.6", used-by = ["mkdocs", "mkdocs-material", "mkdocstrings"] }
+markdown = { safe-floor = "3.8.1", used-by = ["mkdocs", "mkdocs-material", "mkdocstrings"] }
+pygments = { safe-floor = "2.20.0", used-by = ["mkdocs-material", "pytest", "pytest-cov"] }
+pymdown-extensions = { safe-floor = "11.0.1", used-by = ["mkdocs-material", "mkdocstrings"] }
+pyyaml = { safe-floor = "5.4", used-by = ["detect-secrets", "mkdocs", "mkdocs-material", "mkdocstrings", "pre-commit"] }
+requests = { safe-floor = "2.33.0", used-by = ["detect-secrets", "mkdocs-material"] }
+urllib3 = { safe-floor = "2.8.0", used-by = ["detect-secrets", "mkdocs-material"] }
+virtualenv = { safe-floor = "21.14.13", used-by = ["pre-commit"] }
