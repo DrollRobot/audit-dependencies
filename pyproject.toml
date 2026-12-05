@@ -1,10 +1,12 @@
 [project]
 name = "audit-dependencies"
 version = "0.1.0"
-description = "" # FIXME
+description = "Check a uv project's dependencies for versions with known vulnerabilities."
 readme = "README.md"
 requires-python = "==3.14.*"
 dependencies = [
+    "packaging>=26.0,<27",
+    "tomlkit>=0.13,<1",
 ]
 
 [dependency-groups]
@@ -45,7 +47,7 @@ constraint-dependencies = [
 # other-project = { path = "/PATH/TO/PROJECT", editable = true }
 
 [project.scripts]
-audit-dependencies = "audit_dependencies.main:main"
+audit-dependencies = "audit_dependencies.cli:main"
 
 [build-system]
 requires = ["uv_build>=0.13.7,<0.14.0"]
@@ -61,7 +63,7 @@ addopts = [
     "--cov=audit_dependencies",
     "--cov=scripts",
     "--cov-report=term-missing",
-    "--cov-fail-under=0", # FIXME set coverage goal
+    "--cov-fail-under=90", # goal: 90
     "--strict-markers",
     "--strict-config",
 ]

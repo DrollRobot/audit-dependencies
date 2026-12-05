@@ -1,8 +1,18 @@
 # Agent Rules
 
 ## Package Purpose
-<!-- FIXME: Describe what this package does, who consumes it, and any key
-     constraints (e.g. "credentials are always supplied by the caller"). -->
+`audit-dependencies` is a command, installed with `uv tool install`. It checks a uv project's
+dependencies for versions with known vulnerabilities, using PyPI and OSV. With `--fix`, it
+raises version floors in the project's pyproject.toml and refreshes uv.lock.
+- docs/usage.md documents what the command checks and changes. `--help` gives usage only.
+  Update docs/usage.md in the same change as the behavior it describes.
+- Runtime imports: the standard library, `packaging` and `tomlkit`. `packaging` gives pip's
+  version rules; never compare versions with hand-written code. `tomlkit` edits
+  pyproject.toml without losing its comments.
+- Only the names of packages that uv.lock records as coming from PyPI are sent to PyPI or OSV.
+  Names of packages from git, URLs, local paths or other indexes never leave the machine.
+- The tests for src/audit_dependencies/ that are not marked `live` send no network requests and
+  do not run uv. They use the fakes in tests/_fakes.py for PyPI, OSV and uv.
 
 ## General rules
 - Secrets never go in source, and never in plain text on disk.

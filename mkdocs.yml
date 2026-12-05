@@ -1,6 +1,5 @@
-# FIXME: set site_description for your project
 site_name: audit-dependencies
-site_description: FIXME
+site_description: Check a uv project's dependencies for versions with known vulnerabilities.
 repo_url: https://github.com/DrollRobot/audit-dependencies
 
 theme:
@@ -11,9 +10,11 @@ theme:
     - content.code.copy       # copy button on code blocks
     - search.highlight
 
-# FIXME: update nav to match your actual docs pages
 nav:
   - Home: index.md
+  - Getting started: getting-started.md
+  - Usage: usage.md
+  - Development: development.md
   - Reference: reference/audit_dependencies.md
 
 markdown_extensions:

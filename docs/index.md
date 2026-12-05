@@ -1,26 +1,13 @@
 # audit-dependencies
 
-<!-- FIXME: write an overview of what this package does and who should use it -->
+`audit-dependencies` checks a uv project's dependencies for versions with known
+vulnerabilities. It checks every version each dependency line in `pyproject.toml` allows, not
+only the version in `uv.lock`. With `--fix`, it raises version floors past the vulnerable
+versions. It is for people who maintain Python projects with uv.
 
-## Installation
-
-```
-# FIXME: add installation instructions here
-
-# pip install from repo
-git clone https://github.com/DrollRobot/audit-dependencies.git
-cd audit-dependencies
-pip install .
-
-# uv tool install from repo
-uv tool install git+https://github.com/DrollRobot/audit-dependencies.git
-```
-
-## Quick start
-
-```python
-# FIXME: add a short usage example here
-from audit_dependencies import greet
-
-print(greet("world"))  # Hello, world!
-```
+- [Getting started](getting-started.md): install the command and run a first audit.
+- [Usage](usage.md): the command-line options, what the command checks, what `--fix` changes,
+  security floors, the report and the exit status.
+- [Development](development.md): set up a development environment, run the tests, and
+  contribute.
+- [Reference](reference/audit_dependencies.md): the code's API, generated from its docstrings.
