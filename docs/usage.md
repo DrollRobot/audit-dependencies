@@ -20,16 +20,10 @@ audit-dependencies [PATH] [--path DIR] [--fix] [--format {text,json}]
 ## What it checks
 
 - **Direct dependencies**, the lines in `pyproject.toml`: every version each
-  line allows, not only the lowest. This finds a vulnerable version in the
-  middle of a range.
-- **Transitive dependencies**, the packages your dependencies pull in:
-  whether any package that depends on one allows a vulnerable version of it,
-  and whether the version in `uv.lock` is vulnerable. Either way, it needs a
-  security floor (see below).
+  line allows. This finds a vulnerable version in the middle of a range.
+- **Transitive dependencies**, the packages your direct dependencies pull in.
 - **Only packages from PyPI.** Packages that `uv.lock` records as coming from
   git, a URL, a local path or another index are listed under "Not checked".
-  Their names are never sent to PyPI or OSV, so private package names stay
-  private.
 
 ## Report-only mode and `--fix`
 
@@ -105,12 +99,6 @@ urllib3 = { safe-floor = "2.6.0", used-by = ["requests"] }
   package that depends on it already excludes its vulnerable versions. Adding
   and removing use the same test, so a floor added on one run is not removed
   on the next.
-- **To keep a package as a real dependency** (the project starts importing
-  it), delete its entry from the record. The line then becomes an ordinary
-  direct dependency, and the command never removes it.
-- The command does not change `[tool.uv] constraint-dependencies`. Those
-  entries apply only to the project's own environments, not to installs of
-  the package.
 
 ## The report
 
