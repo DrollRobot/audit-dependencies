@@ -7,7 +7,7 @@ vulnerabilities. It reads version lists and dependency rules from PyPI, and advi
 ## Command line
 
 ```
-audit-dependencies [PATH] [--path DIR] [--fix] [--format {text,json}]
+audit-dependencies [PATH] [--path DIR] [--fix] [--format {text,json}] [--verbose]
 ```
 
 | Option | What it does |
@@ -16,6 +16,7 @@ audit-dependencies [PATH] [--path DIR] [--fix] [--format {text,json}]
 | `--path DIR` | Same as `PATH`. Give one or neither, not both. |
 | `--fix` | Refresh `uv.lock`, and add, raise or remove floors in `pyproject.toml`. Without it, no file changes. |
 | `--format json` | Print the report as one JSON object. The default is `text`. |
+| `--verbose`, `-v` | Also show vulnerability details and everything that needs no action. Works with both formats. |
 
 ## What it checks
 
@@ -102,10 +103,34 @@ urllib3 = { safe-floor = "2.6.0", used-by = ["requests"] }
 
 ## The report
 
-The report lists what was checked, what was found and what was changed. It
-ends with a "Next steps" list, which says what to do about each kind of
-finding and about any error, then a `RESULT:` line. `--format json` prints
-the same content as one JSON object.
+The report shows only what needs action:
+
+- **"--fix will change"**, or **"Changed"** after `--fix`: each dependency
+  line that is raised, added or removed, and where it is.
+- **"Not checked"**: the packages that do not come from PyPI.
+- **"Needs your decision"**: what `--fix` cannot resolve, and upper bounds
+  that hold back a newer release.
+- **The result**: `CLEAN`, `FINDINGS` or `ERROR`, and what to do next.
+
+`--verbose` adds each vulnerability, the vulnerable versions each line
+allows, why each security floor is needed, and the uv commands that ran.
+
+In a terminal, the command shows a progress bar while it works, and the
+report has colors and boxes. Set the `NO_COLOR` environment variable to turn
+off the colors. When the output goes to a pipe or a file, the report is plain
+text that ends with a `RESULT:` line, and there is no progress bar.
+
+## JSON for scripts and AI agents
+
+`--format json` prints one line of JSON. It has the result, the error,
+`next_steps`, the changes, the findings, the upper bounds that hold back
+newer releases, and the packages that were not checked. It leaves out
+vulnerability details, so an agent reads only what it acts on. Add
+`--verbose` to get every key.
+
+```bash
+audit-dependencies --fix --format json
+```
 
 ## Exit status
 

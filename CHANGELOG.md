@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `--verbose` shows vulnerability details and everything that needs no action.
+- A progress bar replaces the line printed for each lookup.
+
+### Changed
+
+- The text report shows only changes, decisions and the result.
+- `--format json` leaves out vulnerability details. Add `--verbose` to get every key.
+
 ## [0.1.0] - 2026-12-05 - Initial release
 
 ### Added

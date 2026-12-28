@@ -23,9 +23,9 @@ From any folder inside the project:
 audit-dependencies
 ```
 
-Run without arguments, the command doesn't change anything. It prints a report that ends
-with a "Next steps" list and a `RESULT:` line. To make the changes the report suggests,
-run it again with `--fix`.
+Run without arguments, the command doesn't change anything. It lists what `--fix` would
+change, then what needs your decision, then the result. To make the changes, run it again
+with `--fix`.
 
 
 Full usage instructions:
