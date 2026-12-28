@@ -14,12 +14,12 @@ Use only the commands below for this section. Do not run other audit tools.
 
 1. **Refresh, audit and fix:**
    ```
-   uv run audit-dependencies --fix
+   uv run audit-dependencies --fix --format json
    ```
-   Follow the "Next steps" at the end of its report, with these limits:
-   - Bring every item marked "Needs a decision", every line under "Held back
-     by upper bounds", and any `ERROR:` to the user, with the report's text
-     for it. Do not resolve them yourself.
+   Follow the `next_steps` in its output, with these limits:
+   - Bring every finding with status `decision`, every line in `held_back`,
+     and any `error` to the user, with the report's text for it. Do not
+     resolve them yourself.
    - Do not change the floors the command sets, raise upper bounds, or add
      `[tool.uv] override-dependencies` without the user's approval.
 
