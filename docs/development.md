@@ -19,3 +19,8 @@ lists the checks and tests to run, and the commands for each.
 
 [CONTRIBUTING.md](https://github.com/DrollRobot/audit-dependencies/blob/main/CONTRIBUTING.md)
 covers the code layout, the docs build and pull requests.
+
+## Security updates
+
+Dependabot security fixes are merged automatically once CI passes.
+A fix that reaches users is released automatically as a new patch version.

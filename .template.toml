@@ -18,7 +18,7 @@
 
 [template]
 url = "git@github.com:DrollRobot/python_repo_template.git"
-commit = "347cfcd92b42e83aad2a6b2d26582ebb77e37f85"
+commit = "ff5fdc86b07589d3491d288777a287d99ed805c7"
 
 [values]
 # One entry per token the template substitutes, in file contents and paths.
@@ -36,6 +36,10 @@ repo_owner = "DrollRobot"
 # switching one after an update has applied it is largely manual.
 # MkDocs site published to GitHub Pages
 mkdocs = true
+# publish the docs site to GitHub Pages: public, even for a private repo
+github_pages = true
+# logging setup: terminal, file, memory and end-of-run outputs
+logging = false
 # per-user config.toml package: schema, config CLI, resolver
 config_system = false
 # secret backends behind the config system
@@ -52,8 +56,6 @@ remote_disposable_scripts = false
 ascii_only = true
 # SECURITY.md
 security_policy = true
-# CONTRIBUTING.md
-contributing_guide = true
 # scheduled Azure Container Apps job: image, image workflow, setup script
 container_job = false
 # the project's license
@@ -66,8 +68,15 @@ license_apache = false
 license_gnu = false
 # proprietary license, all rights reserved
 license_proprietary = false
+# save each test's time, CPU and memory on every run (alpha dependency)
+pytest_timing = false
+# merge Dependabot security fixes on their own once CI passes
+security_automerge = true
+# cut a patch release with each security fix that reaches users
+security_autorelease = true
 
 [overrides]
+"AGENTS.RELEASING.md" = "merge"  # audits with this repo's own source
 # Per-file strategy overrides, keyed by path as listed in the template's
 # template.toml: managed, merge, seed, or ignore. For example:
 #   ".gitignore" = "merge"    # I add my own ignores; merge template changes in

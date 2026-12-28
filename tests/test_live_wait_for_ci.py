@@ -13,6 +13,8 @@ import importlib
 import json
 import shutil
 import subprocess
+import time
+from collections.abc import Callable
 from pathlib import Path
 from types import ModuleType
 
@@ -42,6 +44,22 @@ def run(*args: str) -> subprocess.CompletedProcess[str]:
 
 
 @pytest.fixture
+def sleep() -> Callable[[float], None]:
+    """A sleep whose first wait lasts at most a second.
+
+    A commit whose jobs are all finished needs one wait, between the script's two looks. Later
+    waits keep their full length, so jobs still running are not asked about too often.
+    """
+    first = iter([1.0])
+
+    def wait(seconds: float) -> None:
+        """Wait the given seconds, or at most one the first time."""
+        time.sleep(min(seconds, next(first, seconds)))
+
+    return wait
+
+
+@pytest.fixture
 def pushed() -> str:
     """The upstream branch's commit; skips when the branch has no upstream."""
     result = run("git", "rev-parse", "@{upstream}")
@@ -61,9 +79,12 @@ def private() -> bool:
 
 @pytest.mark.usefixtures("private")  # skips unless gh can read the repository
 def test_through_gh_a_verdict_comes_back(
-    ci: ModuleType, pushed: str, capsys: pytest.CaptureFixture[str]
+    ci: ModuleType,
+    pushed: str,
+    sleep: Callable[[float], None],
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
-    code = ci.main(["--sha", pushed])
+    code = ci.main(["--sha", pushed], sleep=sleep)
 
     out, err = capsys.readouterr()
     print(err + out)
@@ -76,13 +97,14 @@ def test_signed_out_reads_a_public_repository_and_refuses_a_private_one(
     ci: ModuleType,
     pushed: str,
     private: bool,
+    sleep: Callable[[float], None],
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    git = shutil.which("git")
-    monkeypatch.setattr(ci.shutil, "which", lambda name: git if name == "git" else None)
+    real_which = shutil.which
+    monkeypatch.setattr(ci.shutil, "which", lambda name: None if name == "gh" else real_which(name))
 
-    code = ci.main(["--sha", pushed])
+    code = ci.main(["--sha", pushed], sleep=sleep)
 
     out, err = capsys.readouterr()
     print(err + out)

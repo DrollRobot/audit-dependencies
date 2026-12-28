@@ -36,7 +36,7 @@ import pytest
 # the suppression gate at setup time, and the comparison against the template
 # expects that, so a missing file is skipped rather than failed.
 GUARD_SUITES = (
-    "tests/test_secrets_baseline_audited.py",
+    "tests/test_secrets_push_check.py",
     "tests/test_no_inline_suppressions_for_secrets.py",
 )
 
@@ -113,8 +113,10 @@ def test_secrets_guards_pass_under_a_hook_environment() -> None:
     if not suites:
         pytest.skip("no secrets guard suites present in this project")
 
+    # -n 0: these suites are quick, and starting parallel workers costs more than they do.
+    options = ["--no-cov", "-q", "-n", "0", "-p", "no:cacheprovider"]
     result = subprocess.run(  # noqa: S603  (interpreter path from sys.executable)
-        [sys.executable, "-m", "pytest", *suites, "--no-cov", "-q", "-p", "no:cacheprovider"],
+        [sys.executable, "-m", "pytest", *suites, *options],
         cwd=_ROOT,
         env=_hook_environment(git),
         capture_output=True,

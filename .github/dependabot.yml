@@ -22,6 +22,18 @@ updates:
         update-types: ["version-update:semver-minor"]
       - dependency-name: "uv-build"
         update-types: ["version-update:semver-minor"]
+      - dependency-name: "zensical"
+        update-types: ["version-update:semver-minor"]
+
+  # This entry sets the assignee and the private registry of security pull
+  # requests. GitHub opens those against main, and ignores entries that set
+  # target-branch. The entry opens no version updates.
+  - package-ecosystem: "uv"
+    directory: "/"
+    assignees: ["DrollRobot"]
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 0
 
   - package-ecosystem: "github-actions"
     directory: "/"

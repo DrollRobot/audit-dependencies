@@ -1,0 +1,377 @@
+# .github/workflows/security-merge.yml
+
+# Merges Dependabot security pull requests into main once CI passes, tags and
+# merges back into develop as scripts/security_release.py directs.
+#
+# Jobs are split by trust. select and prepare hold no secrets. publish, refresh,
+# tag and merge-back hold the GitHub App's token and run no project tools: the
+# code that runs is always main's, and a pull request's files are only data.
+# The workflow does nothing until the RELEASE_APP_CLIENT_ID variable is set.
+
+name: Security merge
+run-name: Security merge on ${{ github.event_name }} by @${{ github.actor }}
+
+on:
+  pull_request_target:
+    types: [opened, reopened, synchronize]
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions: {}
+
+env:
+  AUTORELEASE: "true"
+
+jobs:
+  select:
+    # A pull request run is for Dependabot's pull requests only.
+    if: >-
+      vars.RELEASE_APP_CLIENT_ID != '' &&
+      (github.event_name != 'pull_request_target' ||
+      github.event.pull_request.user.login == 'dependabot[bot]')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      pr: ${{ steps.select.outputs.pr }}
+      head_sha: ${{ steps.select.outputs.head_sha }}
+      head_ref: ${{ steps.select.outputs.head_ref }}
+      main_sha: ${{ steps.select.outputs.main_sha }}
+      main_clean: ${{ steps.select.outputs.main_clean }}
+      tag_version: ${{ steps.select.outputs.tag_version }}
+      tag_sha: ${{ steps.select.outputs.tag_sha }}
+      released: ${{ steps.select.outputs.released }}
+      merge_back: ${{ steps.select.outputs.merge_back }}
+      stale_prs: ${{ steps.select.outputs.stale_prs }}
+    steps:
+      # A manual run may start on any branch; the code is always main's.
+      # pin the action to a specific commit. list version commits:
+      # git ls-remote --tags https://github.com/actions/checkout
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+          path: main
+          persist-credentials: false
+
+      - name: Select the pull request
+        id: select
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 main/scripts/security_release.py select \
+            --event-name "$GITHUB_EVENT_NAME" \
+            --event-path "$GITHUB_EVENT_PATH" \
+            --repo "$GITHUB_REPOSITORY" \
+            --git-dir main
+
+  prepare:
+    needs: select
+    if: needs.select.outputs.pr != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    # A newer run for the same pull request replaces this one.
+    concurrency:
+      group: security-merge-pr-${{ needs.select.outputs.pr }}
+      cancel-in-progress: true
+    steps:
+      # Full history and tags: the script finds the last release tag with
+      # git describe, which needs the history back to it.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.select.outputs.main_sha }}
+          fetch-depth: 0
+          path: main
+          persist-credentials: false
+
+      # The pull request is data: nothing in it runs except what the script does.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.select.outputs.head_sha }}
+          fetch-depth: 0
+          path: pr
+          persist-credentials: false
+
+      - name: Install uv
+        # pin the action to a specific commit. list version commits:
+        # git ls-remote --tags https://github.com/astral-sh/setup-uv
+        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
+        with:
+          enable-cache: false
+
+      - name: Prepare the plan
+        env:
+          PR: ${{ needs.select.outputs.pr }}
+          HEAD_SHA: ${{ needs.select.outputs.head_sha }}
+          HEAD_REF: ${{ needs.select.outputs.head_ref }}
+          MAIN_SHA: ${{ needs.select.outputs.main_sha }}
+          MAIN_CLEAN: ${{ needs.select.outputs.main_clean }}
+          RELEASED: ${{ needs.select.outputs.released }}
+          AUTORELEASE_ON: ${{ env.AUTORELEASE == 'true' && 'true' || 'false' }}
+          CONTAINER_ON: ${{ env.CONTAINER_JOB == 'true' && 'true' || 'false' }}
+        run: |
+          python3 main/scripts/security_release.py prepare \
+            --main-dir main \
+            --pr-dir pr \
+            --out-dir plan \
+            --pr "$PR" \
+            --head-sha "$HEAD_SHA" \
+            --head-ref "$HEAD_REF" \
+            --main-sha "$MAIN_SHA" \
+            --main-clean "$MAIN_CLEAN" \
+            --released "$RELEASED" \
+            --autorelease "$AUTORELEASE_ON" \
+            --container "$CONTAINER_ON" \
+            --repo "$GITHUB_REPOSITORY"
+
+      - name: Keep the plan
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: plan
+          path: plan
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    needs: [select, prepare]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    # One at a time per repo, and never cut short: a merge must reach its tag.
+    # GitHub cancels a pending job when another queues in the same group. A
+    # cancelled publish is not a failure: the next push to main lists the pull
+    # request as stale (select), and refresh merges main into it.
+    concurrency:
+      group: security-merge-publish
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.select.outputs.main_sha }}
+          path: main
+          persist-credentials: false
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.select.outputs.head_sha }}
+          fetch-depth: 0
+          path: pr
+          persist-credentials: false
+
+      - name: Mint the App's token
+        id: app
+        # pin the app token action to a specific commit. list version commits:
+        # git ls-remote --tags https://github.com/actions/create-github-app-token
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          # Only what this job's commands need.
+          permission-contents: write
+          permission-pull-requests: write
+          permission-checks: read
+
+      # --- project steps: add your own here (for example a cloud sign-in) ---
+      # They run with the App's token and before the pre_tag release script. Add
+      # any permissions they need to this job's permissions block.
+      # --- end of project steps ---
+
+      - name: Fetch the plan
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: plan
+          path: plan
+
+      - name: Carry out the plan
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          APP_SLUG: ${{ steps.app.outputs.app-slug }}
+        run: |
+          python3 main/scripts/security_release.py publish \
+            --repo "$GITHUB_REPOSITORY" \
+            --plan-dir plan \
+            --pr-dir pr \
+            --app-slug "$APP_SLUG"
+
+  refresh:
+    # After the tag: the runs that merging main in starts read the tag.
+    needs: [select, tag]
+    if: >-
+      !cancelled() &&
+      needs.select.outputs.stale_prs != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.select.outputs.main_sha }}
+          path: main
+          persist-credentials: false
+
+      # Every branch, as data: the script undoes a pull request's release commit
+      # here (git revert) before it merges main in, and sends the result through
+      # the API.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.select.outputs.main_sha }}
+          fetch-depth: 0
+          path: work
+          persist-credentials: false
+
+      - name: Mint the App's token
+        id: app
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          # Only what this job's commands need.
+          permission-contents: write
+          permission-pull-requests: write
+
+      # --- project steps: add your own here (for example a cloud sign-in) ---
+      # --- end of project steps ---
+
+      - name: Bring main into the stale pull requests
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          APP_SLUG: ${{ steps.app.outputs.app-slug }}
+          STALE_PRS: ${{ needs.select.outputs.stale_prs }}
+        run: |
+          python3 main/scripts/security_release.py refresh \
+            --repo "$GITHUB_REPOSITORY" \
+            --prs "$STALE_PRS" \
+            --app-slug "$APP_SLUG" \
+            --work-dir work
+
+  tag:
+    needs: select
+    if: needs.select.outputs.tag_version != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    # Its own group per version: a waiting job in a shared group is cancelled
+    # when another one queues behind it, and a release would go untagged.
+    concurrency:
+      group: security-merge-tag-${{ needs.select.outputs.tag_version }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.select.outputs.main_sha }}
+          path: main
+          persist-credentials: false
+
+      # The release commit, which is older than main's when an earlier tag was
+      # missed. post_tag runs from it.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.select.outputs.tag_sha }}
+          path: release
+          persist-credentials: false
+
+      - name: Mint the App's token
+        id: app
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          # Only what this job's commands need.
+          permission-contents: write
+
+      # --- project steps: add your own here (for example a cloud sign-in) ---
+      # They run before the post_tag release script.
+      # --- end of project steps ---
+
+      - name: Tag the release
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          VERSION: ${{ needs.select.outputs.tag_version }}
+          TAG_SHA: ${{ needs.select.outputs.tag_sha }}
+        run: |
+          python3 main/scripts/security_release.py tag \
+            --repo "$GITHUB_REPOSITORY" \
+            --main-dir release \
+            --version "$VERSION" \
+            --sha "$TAG_SHA"
+
+  merge-back:
+    needs: [select, tag]
+    if: >-
+      !cancelled() &&
+      needs.select.outputs.merge_back == 'true' &&
+      (needs.tag.result == 'success' || needs.tag.result == 'skipped')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    concurrency:
+      group: security-merge-back
+      cancel-in-progress: false
+    steps:
+      # The script that runs, kept apart from the clone it merges in.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.select.outputs.main_sha }}
+          path: main
+          persist-credentials: false
+
+      # Every branch, for origin/develop. The script pushes with its own
+      # credential helper, which reads GH_TOKEN.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.select.outputs.main_sha }}
+          fetch-depth: 0
+          path: work
+          persist-credentials: false
+
+      - name: Mint the App's token
+        id: app
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          # Only what this job's commands need.
+          permission-contents: write
+          permission-pull-requests: write
+          permission-checks: read
+
+      # --- project steps: add your own here (for example a cloud sign-in) ---
+      # --- end of project steps ---
+
+      - name: Merge main into develop
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          APP_SLUG: ${{ steps.app.outputs.app-slug }}
+          MAIN_SHA: ${{ needs.select.outputs.main_sha }}
+        run: |
+          python3 main/scripts/security_release.py merge-back \
+            --repo "$GITHUB_REPOSITORY" \
+            --work-dir work \
+            --main-sha "$MAIN_SHA" \
+            --app-slug "$APP_SLUG"
+
+  notify:
+    needs: [select, prepare, publish, refresh, tag, merge-back]
+    if: failure()
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          path: main
+          persist-credentials: false
+
+      - name: Report the failure
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 main/scripts/security_release.py notify \
+            --repo "$GITHUB_REPOSITORY" \
+            --run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"

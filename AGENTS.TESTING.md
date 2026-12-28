@@ -25,8 +25,9 @@
 
 ## Running tests
 
-- Tests should be run before committing code.
-- Use the test procedure below.
+- Before each commit, run the offline suite without `slow` tests. Add the
+    `live` tests that cover the code you changed.
+- Run the full suite before a push or a release.
 ```
 # if pyproject.toml was changed:
 uv sync --all-extras
@@ -45,8 +46,10 @@ uv run mypy --platform darwin       # type check as macOS
 uv run mypy --platform linux        # type check as Linux
 
 # tests (destructive tests are skipped by default; see note below)
-uv run pytest -m "not live"         # offline tests
-uv run pytest                       # live and not-live tests (when credentialed)
+uv run pytest -m "not slow and not live"   # before each commit
+uv run pytest <live test file> -m live     # live tests for the code you changed
+uv run pytest                              # full suite: before a push or release
+uv run pytest --cov                        # only to see coverage: slower, CI measures it
 ```
 
 ## Destructive tests

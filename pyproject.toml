@@ -13,23 +13,21 @@ dependencies = [
 
 [dependency-groups]
 docs = [
-    "mkdocs>=1.6,<2",
-    "mkdocs-material>=9.7.7,<10",
-    "mkdocstrings[python]>=1.0.4,<2",
-    "certifi>=2026.10.18",  # added by audit-dependencies
-    "idna>=3.15",  # added by audit-dependencies
+    "zensical>=0.1.6,<0.2",
+    "mkdocstrings-python>=2.0.11,<3",
+    "types-pyyaml>=6.0,<7",
     "jinja2>=3.1.6",  # added by audit-dependencies
     "markdown>=3.8.1",  # added by audit-dependencies
+    "mkdocs>=1.2.3",  # added by audit-dependencies
     "pygments>=2.20.0",  # added by audit-dependencies
     "pymdown-extensions>=11.0.1",  # added by audit-dependencies
     "pyyaml>=5.4",  # added by audit-dependencies
-    "requests>=2.33.0",  # added by audit-dependencies
-    "urllib3>=2.8.0",  # added by audit-dependencies
 ]
 test = [
     "pytest>=9.0.3,<10",
     "pytest-cov>=7.1,<8",
     "pygments>=2.20.0",  # added by audit-dependencies
+    "pytest-xdist>=3.8,<4",
 ]
 secrets = [
     "detect-secrets>=1.5,<2",
@@ -64,13 +62,10 @@ build-backend = "uv_build"
 package-data = { audit_dependencies = ["py.typed"] }
 
 [tool.pytest.ini_options]
-testpaths = ["tests"]
+testpaths = ["tests", ".local/tests"]  # .local/tests: personal tests kept out of git
 pythonpath = ["."]
 addopts = [
-    "--cov=audit_dependencies",
-    "--cov=scripts",
-    "--cov-report=term-missing",
-    "--cov-fail-under=90", # goal: 90
+    "-n", "auto",  # run tests in parallel (pytest-xdist); pass -n 0 to run in series
     "--strict-markers",
     "--strict-config",
 ]
@@ -90,14 +85,31 @@ markers = [
     "slow: long-running",
 ]
 
+# Coverage slows the tests down, so only a run with --cov measures it. CI passes --cov.
+[tool.coverage.run]
+source = [
+    "audit_dependencies",
+    "scripts",
+]
+patch = ["subprocess"]
+data_file = ".coverage-data/.coverage"
+
+[tool.coverage.report]
+show_missing = true
+fail_under = 90
+
 [tool.ruff]
 line-length = 100
+
+[tool.ruff.per-file-target-version]
+"scripts/security_release.py" = "py311"
+"scripts/release/*.py" = "py311"
 
 [tool.ruff.lint]
 # E/W = pycodestyle, D = pydocstyle, F = pyflakes, I = isort, B = bugbear,
 # UP = pyupgrade, S = security (bandit), SIM = simplify, RUF = ruff-specific,
-# PT = pytest style, ANN = annotations
-select = ["E", "D", "F", "W", "I", "B", "UP", "S", "SIM", "RUF", "PT", "ANN"]
+# PT = pytest style, ANN = annotations, G = flake8-logging-format, LOG = flake8-logging
+select = ["E", "D", "F", "W", "I", "B", "UP", "S", "SIM", "RUF", "PT", "ANN", "G", "LOG"]
 extend-ignore = ["ANN401"]  # Any in **kwargs is a legitimate pass-through annotation
 
 [tool.ruff.lint.per-file-ignores]
@@ -130,17 +142,25 @@ paths = [
     "scripts",
 ]
 min_confidence = 60
-ignore_names = []
+ignore_names = [
+    "do_GET",  # called by http.server in github_settings.py
+    "log_message",
+]
+
+# files where detect-secrets inline suppressions are allowed
+[tool.secrets-inline-suppressions]
+allow = ["*.md", "docs/*"]
 
 [tool.audit-dependencies.transitive]
-certifi = { safe-floor = "2026.10.18", used-by = ["detect-secrets", "mkdocs-material"] }
+certifi = { safe-floor = "2026.10.18", used-by = ["detect-secrets"] }
 filelock = { safe-floor = "4.3.0", used-by = ["pre-commit"] }
-idna = { safe-floor = "3.15", used-by = ["detect-secrets", "mkdocs-material"] }
-jinja2 = { safe-floor = "3.1.6", used-by = ["mkdocs", "mkdocs-material", "mkdocstrings"] }
-markdown = { safe-floor = "3.8.1", used-by = ["mkdocs", "mkdocs-material", "mkdocstrings"] }
-pygments = { safe-floor = "2.20.0", used-by = ["mkdocs-material", "pytest", "pytest-cov", "rich"] }
-pymdown-extensions = { safe-floor = "11.0.1", used-by = ["mkdocs-material", "mkdocstrings"] }
-pyyaml = { safe-floor = "5.4", used-by = ["detect-secrets", "mkdocs", "mkdocs-material", "mkdocstrings", "pre-commit"] }
-requests = { safe-floor = "2.33.0", used-by = ["detect-secrets", "mkdocs-material"] }
-urllib3 = { safe-floor = "2.8.0", used-by = ["detect-secrets", "mkdocs-material"] }
+idna = { safe-floor = "3.15", used-by = ["detect-secrets"] }
+jinja2 = { safe-floor = "3.1.6", used-by = ["mkdocstrings-python", "zensical"] }
+markdown = { safe-floor = "3.8.1", used-by = ["mkdocstrings-python", "zensical"] }
+mkdocs = { safe-floor = "1.2.3", used-by = ["mkdocstrings-python"] }
+pygments = { safe-floor = "2.20.0", used-by = ["pytest", "pytest-cov", "pytest-xdist", "rich", "zensical"] }
+pymdown-extensions = { safe-floor = "11.0.1", used-by = ["mkdocstrings-python", "zensical"] }
+pyyaml = { safe-floor = "5.4", used-by = ["detect-secrets", "mkdocstrings-python", "pre-commit", "zensical"] }
+requests = { safe-floor = "2.33.0", used-by = ["detect-secrets"] }
+urllib3 = { safe-floor = "2.8.0", used-by = ["detect-secrets"] }
 virtualenv = { safe-floor = "21.14.13", used-by = ["pre-commit"] }

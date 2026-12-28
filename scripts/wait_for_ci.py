@@ -4,13 +4,16 @@ Run it after a push. It finds the workflow runs for the commit, follows every jo
 exits when all of them have finished, or when its time limit runs out.
 
 Which commit: HEAD, unless --sha names another (anything ``git rev-parse`` understands).
-Which repository: the origin remote, unless --repo OWNER/NAME names another.
+Which repository: the origin remote, unless --repo names another, as OWNER/NAME on github.com
+or as HOST/OWNER/NAME. It can be on github.com or on <org>.ghe.com. An SSH remote may use a host
+alias from ~/.ssh/config; ``ssh -G`` tells which host the alias stands for.
 
 How it reads GitHub:
     1. Through the gh CLI, when gh is installed and logged in. Checks every 10 seconds.
     2. Otherwise through the GitHub API, signed out. That sees public repositories only, and
        allows 60 requests an hour, so it checks every 60 seconds.
-    A private repository needs gh, logged in with an account that can read it.
+    A private repository needs gh, logged in with an account that can read it. ghe.com has no
+    public repositories, so every repository there needs gh.
 
 When it is done: every job has finished, and a second look one interval later finds nothing
 new, so a run that starts late is still caught. Only jobs count; a run's own status can lag
@@ -28,7 +31,7 @@ Output: progress goes to stderr, one line each time a job changes state. The ver
 stdout: one line per job, then a line starting with RESULT.
 
 Usage:
-    uv run scripts/wait_for_ci.py [--sha SHA] [--repo OWNER/NAME] [--timeout SECONDS]
+    uv run scripts/wait_for_ci.py [--sha SHA] [--repo [HOST/]OWNER/NAME] [--timeout SECONDS]
 """
 
 from __future__ import annotations
@@ -48,7 +51,7 @@ from typing import Any, Protocol
 
 # Version of this helper script itself. Bump on every change so copies in other repos can be
 # compared: patch = bugfix, minor = new flag/behavior, major = breaking CLI change.
-__version__ = "1.0.0"
+__version__ = "1.1.0"
 
 EXIT_PASSED = 0
 EXIT_FAILED = 1
@@ -63,6 +66,7 @@ DEFAULT_TIMEOUT = 540  # fits under a 10-minute command limit
 APPEAR_SECONDS = 90  # how long to wait for the first run to show up
 MAX_FAILED_POLLS = 3  # checks in a row that may fail to reach GitHub before giving up
 
+GITHUB_COM = "github.com"
 API_HOST = "api.github.com"
 API_VERSION = "2022-11-28"
 PAGE_SIZE = 100
@@ -76,10 +80,19 @@ PASSING = frozenset({"success", "skipped", "neutral"})
 FAILED_STEP = frozenset({"failure", "cancelled", "timed_out"})
 
 _HTTP_STATUS = re.compile(r"\(HTTP (\d{3})\)")
-_REPO = re.compile(r"[A-Za-z0-9-]+/[A-Za-z0-9._-]+")
-_REMOTE = re.compile(
-    r"(?:https://(?:[^@/]+@)?github\.com/|ssh://git@github\.com/|git@github\.com:)"
-    r"(?P<repo>[A-Za-z0-9-]+/[A-Za-z0-9._-]+?)(?:\.git)?/?"
+# The hosts the script reads: github.com, and one name below ghe.com.
+_GITHUB_HOST = re.compile(r"github\.com|[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.ghe\.com")
+_REPO = re.compile(r"(?:(?P<host>[^/]+)/)?(?P<repo>[A-Za-z0-9_-]+/[A-Za-z0-9._-]+)")
+_HTTPS_REMOTE = re.compile(
+    r"https://(?:[^@/]+@)?(?P<host>[A-Za-z0-9.-]+)/"
+    r"(?P<repo>[A-Za-z0-9_-]+/[A-Za-z0-9._-]+?)(?:\.git)?/?"
+)
+# An SSH remote on any host, as a URL or scp-like (HOST:OWNER/NAME). The host may be an alias
+# from ~/.ssh/config. It cannot start with "-", so ssh never reads it as an option.
+_SSH_REMOTE = re.compile(
+    r"(?:ssh://(?:[^@/]+@)?(?P<url_host>[A-Za-z0-9][A-Za-z0-9._-]*)(?::\d+)?/"
+    r"|(?:[^@/:]+@)?(?P<scp_host>[A-Za-z0-9][A-Za-z0-9._-]*):)"
+    r"(?P<repo>[A-Za-z0-9_-]+/[A-Za-z0-9._-]+?)(?:\.git)?/?"
 )
 _SHA = re.compile(r"[0-9a-f]{40}")
 
@@ -146,13 +159,15 @@ class GhApi:
     name = "gh"
     interval = GH_INTERVAL
 
-    def __init__(self, gh: str) -> None:
-        """Remember where gh is.
+    def __init__(self, gh: str, host: str) -> None:
+        """Remember where gh is and which host to ask.
 
         Args:
             gh: Full path of the gh executable.
+            host: ``github.com`` or ``<org>.ghe.com``.
         """
         self._gh = gh
+        self._host = host
 
     def get(self, path: str) -> Any:
         """Return the decoded JSON body of ``gh api <path>``.
@@ -166,7 +181,8 @@ class GhApi:
         Raises:
             ApiError: gh failed; status 401 when gh is not logged in.
         """
-        command = [self._gh, "api", "-H", f"X-GitHub-Api-Version: {API_VERSION}", path]
+        version = f"X-GitHub-Api-Version: {API_VERSION}"
+        command = [self._gh, "api", "--hostname", self._host, "-H", version, path]
         try:
             result = subprocess.run(  # noqa: S603 (gh path from shutil.which, fixed arguments)
                 command,
@@ -191,7 +207,7 @@ class GhApi:
 
 
 class PublicApi:
-    """Reads GitHub's API signed out: public repositories only, 60 requests an hour."""
+    """Reads github.com's API signed out: public repositories only, 60 requests an hour."""
 
     name = "the GitHub API (signed out)"
     interval = PUBLIC_INTERVAL
@@ -478,28 +494,108 @@ def _git(*args: str) -> str:
     return result.stdout.strip()
 
 
-def resolve_repo(repo: str | None) -> str:
-    """Return the repository to check, as OWNER/NAME.
+def _ssh_hostname(host: str) -> str | None:
+    """Return the host name ssh connects to for ``host``, after ~/.ssh/config applies.
 
-    The origin URL is never printed: it can hold a token.
+    ``ssh -G`` prints the settings ssh would use for the host, without connecting.
 
     Args:
-        repo: OWNER/NAME from the command line, or ``None`` for the origin remote.
+        host: A host name or a ``Host`` alias.
 
     Returns:
-        OWNER/NAME.
+        The ``hostname`` setting, lowercased, or ``None`` if ssh is missing or fails.
+    """
+    ssh = shutil.which("ssh")
+    if ssh is None:
+        return None
+    try:
+        result = subprocess.run(  # noqa: S603 (ssh path from shutil.which, host checked by regex)
+            [ssh, "-G", host],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            check=False,
+            timeout=10,
+        )
+    # Two clauses, not one tuple: for a project pinned to a new Python, ruff drops the
+    # parentheses around the tuple, which older Pythons cannot parse.
+    except OSError:
+        return None
+    except subprocess.TimeoutExpired:
+        return None
+    if result.returncode != 0:
+        return None
+    for line in result.stdout.splitlines():
+        key, _, value = line.partition(" ")
+        if key == "hostname":
+            return value.strip().lower()
+    return None
+
+
+def github_host(name: str) -> str | None:
+    """Return ``name`` in lower case if it is a host this script can read.
+
+    Args:
+        name: A host name.
+
+    Returns:
+        ``github.com`` or ``<org>.ghe.com``, or ``None`` for any other host.
+    """
+    name = name.lower()
+    return name if _GITHUB_HOST.fullmatch(name) else None
+
+
+def full_name(host: str, repo: str) -> str:
+    """Name a repository for a message: with its host, unless that is github.com.
+
+    Args:
+        host: ``github.com`` or ``<org>.ghe.com``.
+        repo: OWNER/NAME.
+
+    Returns:
+        OWNER/NAME or HOST/OWNER/NAME.
+    """
+    return repo if host == GITHUB_COM else f"{host}/{repo}"
+
+
+def resolve_repo(repo: str | None) -> tuple[str, str]:
+    """Return the repository to check.
+
+    The origin URL is never printed: it can hold a token. An SSH remote whose host is not a
+    GitHub host counts when ssh resolves the host, an alias, to one.
+
+    Args:
+        repo: OWNER/NAME or HOST/OWNER/NAME from the command line, or ``None`` for the origin
+            remote.
+
+    Returns:
+        The host, ``github.com`` or ``<org>.ghe.com``, and OWNER/NAME.
 
     Raises:
-        CannotCheck: The name is malformed, or origin is not a github.com repository.
+        CannotCheck: The name is malformed, or the repository is on another host.
     """
     if repo is not None:
-        if not _REPO.fullmatch(repo):
-            raise CannotCheck(f"--repo must look like OWNER/NAME, not {repo!r}")
-        return repo
-    found = _REMOTE.fullmatch(_git("remote", "get-url", "origin"))
-    if found is None:
-        raise CannotCheck("the origin remote is not a github.com repository; pass --repo")
-    return found.group("repo")
+        named = _REPO.fullmatch(repo)
+        host = github_host(named.group("host") or GITHUB_COM) if named else None
+        if named is None or host is None:
+            raise CannotCheck(
+                "--repo must look like OWNER/NAME, or HOST/OWNER/NAME with the host github.com "
+                f"or <org>.ghe.com, not {repo!r}"
+            )
+        return host, named.group("repo")
+    url = _git("remote", "get-url", "origin")
+    https = _HTTPS_REMOTE.fullmatch(url)
+    if https is not None:
+        host = github_host(https.group("host"))
+        if host is not None:
+            return host, https.group("repo")
+    ssh = _SSH_REMOTE.fullmatch(url)
+    if ssh is not None:
+        written = ssh.group("url_host") or ssh.group("scp_host")
+        host = github_host(written) or github_host(_ssh_hostname(written) or "")
+        if host is not None:
+            return host, ssh.group("repo")
+    raise CannotCheck("the origin remote is not a github.com or ghe.com repository; pass --repo")
 
 
 def resolve_sha(ref: str) -> str:
@@ -522,10 +618,13 @@ def resolve_sha(ref: str) -> str:
         raise CannotCheck(f"{ref!r} is not a commit in this repository") from error
 
 
-def choose_api(repo: str) -> Api:
+def choose_api(host: str, repo: str) -> Api:
     """Pick how to read GitHub: gh when it is installed and logged in, else signed out.
 
+    A repository on ghe.com is only ever read through gh, because nothing there is public.
+
     Args:
+        host: ``github.com`` or ``<org>.ghe.com``.
         repo: OWNER/NAME.
 
     Returns:
@@ -534,42 +633,47 @@ def choose_api(repo: str) -> Api:
     Raises:
         CannotCheck: Neither way can read the repository.
     """
+    shown = full_name(host, repo)
+    public_host = host == GITHUB_COM
+    login = "gh auth login" if public_host else f"gh auth login --hostname {host}"
     gh = shutil.which("gh")
-    if gh is None:
-        print("gh is not installed; reading GitHub signed out.", file=sys.stderr)
-    else:
-        api = GhApi(gh)
+    if gh is not None:
+        api = GhApi(gh, host)
         try:
             api.get(f"repos/{repo}")
         except ApiError as error:
+            if error.status == 404:
+                raise CannotCheck(
+                    f"gh cannot see {shown}. Log in with an account that can read it: {login}"
+                ) from error
             if error.status != 401:
-                if error.status == 404:
-                    raise CannotCheck(
-                        f"gh is logged in, but cannot see {repo}. "
-                        "Log in with an account that can read it: gh auth login"
-                    ) from error
                 raise
-            print("gh is not logged in; reading GitHub signed out.", file=sys.stderr)
         else:
             return api
+    problem = "gh is not installed" if gh is None else "gh is not logged in"
+    if not public_host:
+        fix = "Install gh, then run" if gh is None else "Run"
+        raise CannotCheck(f"{problem}, and {shown} can be read only through gh. {fix}: {login}")
+    print(f"{problem}; reading GitHub signed out.", file=sys.stderr)
     public = PublicApi()
     try:
         public.get(f"repos/{repo}")
     except ApiError as error:
         if error.status == 404:
             raise CannotCheck(
-                f"{repo} is private or does not exist. "
-                "Install gh and log in with an account that can read it: gh auth login"
+                f"{shown} is private or does not exist. "
+                f"Install gh and log in with an account that can read it: {login}"
             ) from error
         raise
     return public
 
 
-def check_commit(api: Api, repo: str, sha: str) -> None:
+def check_commit(api: Api, host: str, repo: str, sha: str) -> None:
     """Make sure GitHub has the commit; no run will ever start for one it does not have.
 
     Args:
         api: How to read GitHub.
+        host: The repository's host, for the message.
         repo: OWNER/NAME.
         sha: The full commit SHA.
 
@@ -581,7 +685,7 @@ def check_commit(api: Api, repo: str, sha: str) -> None:
     except ApiError as error:
         if error.status in (404, 422):
             raise CannotCheck(
-                f"GitHub does not have commit {sha[:7]} in {repo}. Push it."
+                f"GitHub does not have commit {sha[:7]} in {full_name(host, repo)}. Push it."
             ) from error
         raise
 
@@ -735,7 +839,7 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     parser.add_argument("--sha", default="HEAD", help="commit to check (default: HEAD)")
-    parser.add_argument("--repo", help="OWNER/NAME on github.com (default: the origin remote)")
+    parser.add_argument("--repo", help="[HOST/]OWNER/NAME (default: the origin remote)")
     parser.add_argument(
         "--timeout",
         type=_positive,
@@ -766,13 +870,14 @@ def main(
     """
     args = parse_args(argv)
     try:
-        repo = resolve_repo(args.repo)
+        host, repo = resolve_repo(args.repo)
         sha = resolve_sha(args.sha)
         if api is None:
-            api = choose_api(repo)
-        check_commit(api, repo, sha)
+            api = choose_api(host, repo)
+        check_commit(api, host, repo, sha)
         print(
-            f"Waiting for GitHub Actions on {sha[:7]} in {repo}, through {api.name}, "
+            f"Waiting for GitHub Actions on {sha[:7]} in {full_name(host, repo)}, "
+            f"through {api.name}, "
             f"checking every {api.interval} s for up to {args.timeout} s.",
             file=sys.stderr,
         )

@@ -63,25 +63,32 @@ def _baseline_results(repo: Path) -> dict[str, list[dict[str, object]]]:
     return results
 
 
-@pytest.fixture
-def repo_with_baselined_secret(tmp_path: Path) -> Path:
-    """A git repo whose staged baseline records one secret in ``sub/creds.py``.
+@pytest.fixture(scope="module")
+def _scanned_repo(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """The repo that ``repo_with_baselined_secret`` copies. The scan is slow, so it runs once.
 
     The value is generated per run, so no secret-shaped literal lives in this
     source file. The hook needs a repo: it refuses to run with the baseline
     unstaged.
     """
-    _git(["init", "-q"], cwd=tmp_path)
-    (tmp_path / "sub").mkdir()
-    (tmp_path / "sub" / "creds.py").write_text(
+    repo = tmp_path_factory.mktemp("scanned") / "repo"
+    (repo / "sub").mkdir(parents=True)
+    _git(["init", "-q"], cwd=repo)
+    (repo / "sub" / "creds.py").write_text(
         f'api_key = "{secrets.token_hex(20)}"\n', encoding="utf-8"
     )
-    scan = _run(["-m", "detect_secrets", "scan", "--all-files"], cwd=tmp_path)
+    scan = _run(["-m", "detect_secrets", "scan", "--all-files"], cwd=repo)
     assert scan.returncode == 0, scan.stderr
-    (tmp_path / _BASELINE).write_text(scan.stdout, encoding="utf-8")
-    assert _baseline_results(tmp_path), "fixture secret was not detected"
-    _git(["add", "-A"], cwd=tmp_path)
-    return tmp_path
+    (repo / _BASELINE).write_text(scan.stdout, encoding="utf-8")
+    assert _baseline_results(repo), "fixture secret was not detected"
+    _git(["add", "-A"], cwd=repo)
+    return repo
+
+
+@pytest.fixture
+def repo_with_baselined_secret(_scanned_repo: Path, tmp_path: Path) -> Path:
+    """A git repo whose staged baseline records one secret in ``sub/creds.py``."""
+    return shutil.copytree(_scanned_repo, tmp_path / "repo")
 
 
 @pytest.mark.integration

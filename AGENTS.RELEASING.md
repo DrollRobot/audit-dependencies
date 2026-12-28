@@ -5,8 +5,16 @@
   every step taken, only decisions and further action required.
 
 ## Commit
-- Review before writing commit messages: [AGENTS.COMMITTING.md](AGENTS.COMMITTING.md).
+- Read before committing: [CONTRIBUTING.md, Commits](CONTRIBUTING.md#commits).
 - Commit all untracked files.
+
+## Before a manual release
+
+The security auto-merge workflow may have merged or released since your last
+pull. Pull `main` and `develop`, and check for an open `security-merge-back/*`
+pull request. Merge or resolve it before you release, and before you change
+`CHANGELOG.md` or `uv.lock` below, so the merge-back cannot conflict with your
+changes.
 
 ## Refresh and audit dependencies
 
@@ -44,10 +52,10 @@ Use only the commands below for this section. Do not run other audit tools.
 
 - Review the README.md and if it exists, documentation in docs/. Consult the user
    if anything should be added/removed/updated.
-- Don't review or modify files in docs/reference. (built by mkdocs)
+- Don't review or modify files in docs/reference. (filled in by mkdocstrings)
 - Build the docs and fix any warnings:
    ```
-   uv run mkdocs build --strict          # build docs, fail on warnings
+   uv run zensical build --strict        # build docs, fail on warnings
    ```
 
 ## Update CHANGELOG.md
@@ -94,8 +102,23 @@ security issue.
      `v<version>` (first release: link the `v<version>` tag).
    - Do not edit any earlier release's section.
 
+## Release scripts
+
+The security auto-merge workflow runs the scripts in `scripts/release/` with
+the runner's plain Python, in a job that holds a GitHub App token. Release
+scripts run no third-party package: they use only the standard library and the
+project's own `scripts/` helpers, and never call `uv`, `pip` or anything that
+installs or builds dependencies. The runner's Python is not pinned, so they
+also parse on Python 3.11, the oldest Python the template supports, and use
+only its standard library. `tests/test_release_scripts_stdlib.py` checks both.
+
 ## Commit any remaining files.
 
 ## Prompt user to finish the process.
-- The user sets the package version to the confirmed version, merges into `main`, creates
-   the tag, and pushes.
+- Prompt the user to run the command below with the confirmed version. It asks before each
+   step. It merges into `main`, sets the version, commits, creates the tag, and pushes. It
+   also runs the project's optional release steps in `scripts/release/`. The user runs it;
+   the agent's job is complete.
+   ```
+   uv run scripts/new_release.py --version X.Y.Z
+   ```
