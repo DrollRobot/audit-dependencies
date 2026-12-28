@@ -101,7 +101,7 @@ def test_split_rule(text: str, expected: tuple[str, str]) -> None:
         "still needed",
         "uv lock --upgrade",
         "old-pkg (2)",
-        "/project",
+        str(Path("/project")),
         "Why: requests 2.33.0 allows urllib3 2.5.0.",
         'urllib3 = { safe-floor = "2.6.0" }',
     ],

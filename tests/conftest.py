@@ -82,6 +82,16 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
 
 
 @pytest.fixture(autouse=True)
+def _modern_terminal(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Make ``rich`` draw for a modern terminal on every machine.
+
+    A Windows CI runner has no real console, so ``rich`` would use its form for old Windows
+    consoles there: square corners and 16 colors.
+    """
+    monkeypatch.setattr("rich.console.WINDOWS", False)
+
+
+@pytest.fixture(autouse=True)
 def _require_disposable_local(request: pytest.FixtureRequest) -> None:
     """Fail destructive_local tests unless DISPOSABLE_ENVIRONMENT=1 is set.
 
