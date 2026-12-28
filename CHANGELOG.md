@@ -7,15 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Added
-
-- `--verbose` shows vulnerability details and everything that needs no action.
-- A progress bar replaces the line printed for each lookup.
+## [0.2.0] - 2026-12-28 - Cleaner output for humans and agents
 
 ### Changed
 
-- The text report shows only changes, decisions and the result.
-- `--format json` leaves out vulnerability details. Add `--verbose` to get every key.
+- Text and JSON reports now show only what needs action. Add `--verbose` for the full details.
 
 ### Fixed
 
@@ -32,5 +28,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   dependencies that need one, and refreshes `uv.lock`.
 - `--format json` prints the report as JSON.
 
-[Unreleased]: https://github.com/DrollRobot/audit-dependencies/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/DrollRobot/audit-dependencies/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/DrollRobot/audit-dependencies/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/DrollRobot/audit-dependencies/releases/tag/v0.1.0
