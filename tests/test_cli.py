@@ -11,6 +11,7 @@ import pytest
 
 from audit_dependencies import cli
 from audit_dependencies.report import Report
+from tests._reports import full_report
 
 pytestmark = pytest.mark.unit
 
@@ -75,7 +76,24 @@ def test_main_prints_the_text_report_and_returns_its_exit_code(
     assert code == 0
     assert seen["start"] == tmp_path.resolve()
     assert seen["fix"] is True
-    assert capsys.readouterr().out.strip().endswith("RESULT: CLEAN")
+    assert capsys.readouterr().out.strip().endswith("no known-vulnerable versions allowed")
+
+
+@pytest.mark.parametrize(
+    ("options", "expected"), [([], False), (["-v"], True), (["--verbose"], True)]
+)
+def test_verbose_shows_the_details(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    options: list[str],
+    expected: bool,
+) -> None:
+    monkeypatch.setattr(cli, "run_audit", fake_run(full_report(), {}))
+
+    cli.main([str(tmp_path), *options])
+
+    assert ("GHSA-k" in capsys.readouterr().out) is expected
 
 
 def test_main_prints_json_on_request(

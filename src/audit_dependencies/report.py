@@ -1,4 +1,4 @@
-"""Hold the audit's results, print them as text or JSON, and pick the exit code.
+"""Hold the audit's results, print them as JSON, and pick the exit code.
 
 Exit codes:
 
@@ -8,9 +8,9 @@ Exit codes:
     1  Findings remain.
     2  Error. The audit could not finish, so it does not report a result.
 
-Both formats end with "Next steps": what the person running the command should do, in order.
-Errors carry their own next step. This guidance belongs in the report, so the docs and the
-procedures that run this command do not repeat it.
+The JSON lists the next steps: what to do, in order. Errors carry their own next step. This
+guidance belongs in the report, so the docs and the procedures that run this command do not
+repeat it. text_report.py prints the report for people.
 
 Text from advisories and from uv has control characters removed and non-ASCII characters
 replaced before it is printed, so it cannot change the terminal.
@@ -24,12 +24,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from packaging.utils import NormalizedName
-
-from audit_dependencies.checks import LineAudit, distinct_advisories
+from audit_dependencies.checks import LineAudit
 from audit_dependencies.errors import AuditError
 from audit_dependencies.osv import Advisory
-from audit_dependencies.project import FLOORS, LockedPackage, Skipped, dotted
+from audit_dependencies.project import LockedPackage, Skipped
 from audit_dependencies.pypi import Release
 
 EXIT_CLEAN = 0
@@ -43,11 +41,6 @@ DECISION = "decision"
 FLOOR_KEPT = "kept"
 FLOOR_REMOVABLE = "removable"
 FLOOR_REMOVED = "removed"
-_FLOOR_LABELS = {
-    FLOOR_KEPT: "still needed",
-    FLOOR_REMOVABLE: "no longer needed, and --fix removes it",
-    FLOOR_REMOVED: "removed",
-}
 
 SUMMARY_LIMIT = 200
 _CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
@@ -275,111 +268,6 @@ def clean_block(text: str) -> str:
     return "\n".join(clean(line, limit=None) for line in text.splitlines())
 
 
-def result_line(report: Report) -> str:
-    """Return the report's last line, which starts with ``RESULT:``.
-
-    Args:
-        report: The report.
-
-    Returns:
-        The line.
-    """
-    if report.error is not None:
-        return "RESULT: ERROR - the audit did not finish, so there is no result"
-    direct, transitive = len(report.open_direct), len(report.open_transitive)
-    if not direct and not transitive:
-        return "RESULT: CLEAN"
-    parts = []
-    if direct:
-        parts.append(f"{direct} direct dependency line{'s' if direct != 1 else ''}")
-    if transitive:
-        parts.append(f"{transitive} transitive package{'s' if transitive != 1 else ''}")
-    verb = "allows" if direct + transitive == 1 else "allow"
-    return f"RESULT: FINDINGS - {' and '.join(parts)} still {verb} known-vulnerable versions"
-
-
-def render_text(report: Report) -> str:
-    """Render the report as text.
-
-    Args:
-        report: The report.
-
-    Returns:
-        The text, ending with the ``RESULT:`` line.
-    """
-    out: list[str] = [f"audit-dependencies: {report.root or '(no project found)'}"]
-    out.append("Mode: fix" if report.fix else "Mode: report only (run with --fix to make changes)")
-
-    if report.commands:
-        out += ["", "Commands run that changed uv.lock:"]
-        out += [f"  {command}" for command in report.commands]
-
-    if report.changes:
-        out += ["", "Changes to pyproject.toml:"]
-        for change in report.changes:
-            if change.new is None:
-                out.append(f'  {change.where}: removed "{change.old}"')
-            elif change.old is None:
-                out.append(f'  {change.where}: added "{change.new}"')
-            else:
-                out.append(f'  {change.where}: "{change.old}" -> "{change.new}"')
-
-    if report.floors:
-        out += ["", f"Security floors (recorded in [{dotted(FLOORS)}]):"]
-        out += [_floor_line(finding) for finding in report.floors]
-
-    if report.lines_checked:
-        out += [
-            "",
-            f"Direct dependencies: {report.lines_checked} lines, "
-            f"{report.versions_checked} versions checked.",
-        ]
-        if not report.direct:
-            out.append("  No allowed version has a known advisory.")
-        for finding in report.direct:
-            out += _direct_lines(finding, report.advisories)
-
-    if report.transitive_checked:
-        out += [
-            "",
-            f"Transitive dependencies: {report.transitive_checked} packages checked.",
-        ]
-        if not report.transitive:
-            out.append("  None can be installed at a version with a known advisory.")
-        for item in report.transitive:
-            out += _transitive_lines(item, report.advisories)
-
-    if report.held_back:
-        out += ["", "Held back by upper bounds (needs a decision; this command never raises them):"]
-        for audit in report.held_back:
-            allowed = audit.newest_allowed.text if audit.newest_allowed else "none"
-            newest = audit.newest.text if audit.newest else "none"
-            out.append(
-                f"  {audit.line.text} ({audit.line.where}): newest release {newest}, "
-                f"newest allowed {allowed}"
-            )
-
-    if report.skipped or report.unparsable:
-        out += ["", "Not checked:"]
-        out += [f"  {s.subject} ({s.where}): {s.reason}" for s in report.skipped]
-        if report.unparsable:
-            listed = ", ".join(
-                f"{name} ({count})" for name, count in sorted(report.unparsable.items())
-            )
-            out.append(f"  PyPI versions that are not valid version numbers: {listed}")
-
-    if report.error is not None:
-        out += ["", f"ERROR: {clean_block(report.error)}"]
-    steps = next_steps(report)
-    if steps:
-        out += ["", "Next steps:"]
-        out += [f"  {number}. {step}" for number, step in enumerate(steps, start=1)]
-    else:
-        out += ["", "Next steps: none."]
-    out += ["", result_line(report)]
-    return "\n".join(out)
-
-
 def render_json(report: Report) -> str:
     """Render the report as one JSON object.
 
@@ -471,103 +359,3 @@ def render_json(report: Report) -> str:
         },
     }
     return json.dumps(data, indent=2, ensure_ascii=True)
-
-
-def _direct_lines(finding: DirectFinding, advisories: dict[str, Advisory]) -> list[str]:
-    """Render one direct finding.
-
-    Args:
-        finding: The finding.
-        advisories: The details of every advisory found.
-
-    Returns:
-        The text lines, indented.
-    """
-    audit = finding.audit
-    versions = ", ".join(
-        v.release.text + (" (yanked)" if v.release.yanked else "") for v in audit.vulnerable
-    )
-    out = [
-        f"  {audit.line.text} ({audit.line.where})",
-        f"    Vulnerable allowed versions: {versions}",
-    ]
-    out += _advisory_lines(audit.advisories, audit.line.name, advisories)
-    if finding.status == FIXED:
-        out.append(f"    Fixed: {finding.new_text}")
-    elif finding.status == SUGGESTED:
-        out.append(f"    Suggested rule: {finding.new_text}")
-    else:
-        out.append(f"    Needs a decision: {finding.note}")
-    return out
-
-
-def _transitive_lines(finding: TransitiveFinding, advisories: dict[str, Advisory]) -> list[str]:
-    """Render one transitive finding.
-
-    The reason is cleaned, because it holds version text read from PyPI and uv.lock.
-
-    Args:
-        finding: The finding.
-        advisories: The details of every advisory found.
-
-    Returns:
-        The text lines, indented.
-    """
-    out = [f"  {finding.package.name} {finding.package.version} (locked)"]
-    if finding.reason:
-        out.append(f"    Why: {clean(finding.reason, limit=None)}.")
-    out += _advisory_lines(finding.advisories, finding.package.name, advisories)
-    targets = ", ".join(finding.targets)
-    if finding.status == FIXED:
-        out.append(f'    Fixed: added the security floor "{finding.new_text}" to {targets}')
-    elif finding.status == SUGGESTED:
-        out.append(f'    Suggested: add the security floor "{finding.new_text}" to {targets}')
-    else:
-        out.append(f"    Needs a decision: {finding.note}")
-    return out
-
-
-def _floor_line(finding: FloorFinding) -> str:
-    """Render one recorded security floor.
-
-    The reason is cleaned, because it holds version text read from PyPI and uv.lock.
-
-    Args:
-        finding: The floor.
-
-    Returns:
-        The text line, indented.
-    """
-    if finding.lines:
-        subject = ", ".join(f"{text} ({where})" for text, where in finding.lines)
-    else:
-        subject = f"{finding.name} (no dependency line)"
-    reason = clean(finding.reason, limit=None)
-    return f"  {subject}: {_FLOOR_LABELS[finding.status]} - {reason}."
-
-
-def _advisory_lines(
-    ids: tuple[str, ...], name: NormalizedName, advisories: dict[str, Advisory]
-) -> list[str]:
-    """Render one line per distinct advisory.
-
-    Args:
-        ids: The advisory IDs.
-        name: The package name, normalized, for the fixed versions.
-        advisories: The details of every advisory found.
-
-    Returns:
-        The text lines, indented.
-    """
-    out: list[str] = []
-    for advisory_id in distinct_advisories(ids, advisories):
-        advisory = advisories.get(advisory_id)
-        if advisory is None:
-            out.append(f"    {advisory_id}")
-            continue
-        aliases = f" (aliases: {clean(', '.join(advisory.aliases))})" if advisory.aliases else ""
-        summary = clean(advisory.summary).rstrip(".") or "No summary"
-        fixed = ", ".join(clean(v) for v in advisory.fixed_versions(name))
-        fixed_text = f". Fixed in: {fixed}." if fixed else ". No fixed version listed."
-        out.append(f"    {advisory_id}{aliases}: {summary}{fixed_text}")
-    return out

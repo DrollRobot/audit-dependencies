@@ -16,10 +16,10 @@ from audit_dependencies.report import (
     EXIT_ERROR,
     exit_code,
     render_json,
-    render_text,
 )
 from audit_dependencies.runner import NoProgress, Progress, run_audit
 from audit_dependencies.style import Output
+from audit_dependencies.text_report import print_text
 from audit_dependencies.transport import HttpsTransport
 from audit_dependencies.uv import find_uv
 
@@ -64,6 +64,12 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         default="text",
         help="Report format (default: text).",
     )
+    parser.add_argument(
+        "-v",
+        "--verbose",
+        action="store_true",
+        help="Also show vulnerability details and everything that needs no action.",
+    )
     args = parser.parse_args(argv)
     if args.positional_path is not None and args.path is not None:
         parser.error("give the project folder as PATH or --path, not both")
@@ -105,5 +111,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return EXIT_CANCELLED
     finally:
         transport.close()
-    print(render_json(report) if args.format == "json" else render_text(report))
+    if args.format == "json":
+        print(render_json(report))
+    else:
+        print_text(report, Output(sys.stdout), verbose=args.verbose)
     return exit_code(report)
