@@ -171,7 +171,7 @@ def _changes(report: Report) -> list[_Row]:
     else:
         edits += [
             (f.audit.line.text, f.new_text, f.audit.line.where)
-            for f in report.direct
+            for f in _lasting_direct(report)
             if f.status == SUGGESTED
         ]
         edits += [
@@ -230,14 +230,17 @@ def _decisions(report: Report) -> list[tuple[str, list[str]]]:
         Each line or package, and its notes.
     """
     items: dict[str, list[str]] = {}
-    for finding in report.direct:
+    for finding in _lasting_direct(report):
         if finding.status == DECISION:
             items.setdefault(_subject(finding.audit), []).append(_sentence(finding.note))
     for item in report.transitive:
         if item.status == DECISION:
             subject = f"{item.package.name} {item.package.version}"
             items.setdefault(subject, []).append(_sentence(item.note))
+    removable = _removable_lines(report)
     for audit in report.held_back:
+        if (audit.line.text, audit.line.where) in removable:
+            continue
         newest = audit.newest.text if audit.newest else "a newer release"
         allowed = "No release is allowed now."
         if audit.newest_allowed:
@@ -245,6 +248,34 @@ def _decisions(report: Report) -> list[tuple[str, list[str]]]:
         note = clean(f"The upper bound holds back {newest}. {allowed}", limit=None)
         items.setdefault(_subject(audit), []).append(note)
     return list(items.items())
+
+
+def _removable_lines(report: Report) -> set[tuple[str, str]]:
+    """Return the security floor lines that ``--fix`` would remove.
+
+    Args:
+        report: The report.
+
+    Returns:
+        The text and place of each line.
+    """
+    return {line for f in report.floors if f.status == FLOOR_REMOVABLE for line in f.lines}
+
+
+def _lasting_direct(report: Report) -> list[DirectFinding]:
+    """Return the direct findings about lines that ``--fix`` would keep.
+
+    ``--fix`` removes the floors that are no longer needed before it checks the direct lines, so
+    it neither raises them nor leaves a decision about them.
+
+    Args:
+        report: The report.
+
+    Returns:
+        The findings.
+    """
+    removable = _removable_lines(report)
+    return [f for f in report.direct if (f.audit.line.text, f.audit.line.where) not in removable]
 
 
 def _has_open_decision(report: Report) -> bool:
@@ -256,7 +287,8 @@ def _has_open_decision(report: Report) -> bool:
     Returns:
         ``True`` when a finding needs a decision.
     """
-    return DECISION in {f.status for f in report.direct} | {f.status for f in report.transitive}
+    statuses = {f.status for f in _lasting_direct(report)} | {f.status for f in report.transitive}
+    return DECISION in statuses
 
 
 def _subject(audit: LineAudit) -> str:

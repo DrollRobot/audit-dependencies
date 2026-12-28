@@ -113,6 +113,15 @@ def test_a_narrow_terminal_wraps_and_cuts_nothing() -> None:
     assert sorted("".join(printed.split())) == sorted("".join(expected.split()))
 
 
+def test_a_title_that_does_not_fit_is_wrapped_inside_the_panel() -> None:
+    title = "A long title that is wider than the terminal"
+
+    text = ANSI.sub("", show(lambda o: o.panel(title, ["x"]), terminal=True, width=30))
+
+    assert all(len(line) <= 30 for line in text.splitlines())
+    assert " ".join(BOX.sub("", text).split()) == f"{title} x"
+
+
 @pytest.mark.usefixtures("truecolor")
 def test_accent_panels_use_the_border_color_and_other_roles_their_own() -> None:
     palette = Palette(accent="#040506", attention="#010203", border="#070809")

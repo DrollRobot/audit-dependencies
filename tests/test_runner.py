@@ -6,6 +6,7 @@ reading and editing pyproject.toml, reading uv.lock, the checks, and the report.
 
 from __future__ import annotations
 
+import io
 from pathlib import Path
 
 import pytest
@@ -31,6 +32,8 @@ from audit_dependencies.runner import (
     UPGRADE_NEXT_STEP,
     run_audit,
 )
+from audit_dependencies.style import Output
+from audit_dependencies.text_report import print_text
 from tests._fakes import FakeIndex, FakeUv, lock_text, write_project
 
 pytestmark = pytest.mark.integration
@@ -609,6 +612,44 @@ def test_a_failed_upgrade_stops_the_run(project: Path) -> None:
     assert report.error_next_step == UPGRADE_NEXT_STEP
     assert uv.calls == [("lock", "--upgrade")]
     assert index.requests == []
+
+
+# --- the text report of a whole run -------------------------------------------------------
+
+
+def printed(report: Report, *, verbose: bool = False) -> str:
+    stream = io.StringIO()
+    print_text(report, Output(stream, terminal=False), verbose=verbose)
+    return stream.getvalue()
+
+
+@pytest.mark.parametrize("fixed_release", [True, False])
+def test_a_vulnerable_floor_that_fix_removes_is_only_a_removal(
+    tmp_path: Path, fixed_release: bool
+) -> None:
+    write_project(tmp_path, FLOORED, {**LOCKED, "urllib3": "2.6.0"}, extra=NO_URLLIB3_EDGE)
+    index = make_index()
+    index.vulnerable("urllib3", ["2.6.0"], "GHSA-new")
+    if fixed_release:
+        index.release("urllib3", "2.5.0", "2.6.0", "2.7.0")
+
+    text = printed(audit(tmp_path, index, FakeUv(), fix=False))
+
+    assert "--fix will change 2\n" in text
+    assert "  raise   keyring " in text
+    assert "  remove  urllib3  >=2.6.0 " in text
+    assert text.count("urllib3") == 1
+    assert "vulnerability details" not in text
+
+
+@pytest.mark.parametrize("verbose", [False, True])
+def test_a_failed_raise_names_the_line_it_tried(project: Path, verbose: bool) -> None:
+    uv = FakeUv()
+    uv.failures[("lock",)] = "error: No solution found"
+
+    text = printed(audit(project, make_index(), uv, fix=True), verbose=verbose)
+
+    assert "This step tried: keyring>=25.5,<26." in text
 
 
 # --- progress -----------------------------------------------------------------------------

@@ -43,6 +43,7 @@ from rich.text import Text
 INDENT = "  "
 COLUMN_GAP = 2
 BAR_WIDTH = 30
+TITLE_MARGIN = 6  # the corners, the border and the spaces around a panel title
 
 
 class Role(StrEnum):
@@ -221,7 +222,7 @@ class Output:
         """Print a titled group of lines and tables.
 
         Args:
-            title: The title.
+            title: The title. One that is too wide for the border is printed inside the panel.
             body: The lines and tables, in order. ``""`` is an empty line.
             role: The role of the title, and of the border unless it is ``ACCENT``.
         """
@@ -236,10 +237,15 @@ class Output:
         content: list[RenderableType] = [
             self._table(item) if isinstance(item, Rows) else self._text(item) for item in body
         ]
+        heading: Text | None = Text(self._fit(title), style=f"bold {color}", overflow="fold")
+        if heading and heading.cell_len > self._console.width - TITLE_MARGIN:
+            # rich cuts off a title that is wider than the border, so print it as text.
+            content.insert(0, heading)
+            heading = None
         self._console.print(
             Panel(
                 Group(*content),
-                title=Text(self._fit(title), style=f"bold {color}"),
+                title=heading,
                 title_align="left",
                 border_style=self._palette.border if role is Role.ACCENT else color,
                 box=box.ROUNDED,

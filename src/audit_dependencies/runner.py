@@ -884,7 +884,8 @@ class _Audit:
         """Apply edits to pyproject.toml, then run ``uv lock``.
 
         By default the error for a failed ``uv lock`` says that another package probably
-        requires a version a new floor excludes, because most edits raise or add a floor.
+        requires a version a new floor excludes, because most edits raise or add a floor. The
+        error also names the lines the step tried to write.
 
         Args:
             edits: The changes to dependency lines.
@@ -910,6 +911,9 @@ class _Audit:
             backup.restore()
             raise
         if relock:
+            tried = ", ".join(dict.fromkeys(edit.new for edit in edits if edit.new))
+            if tried:
+                cause = f"{cause} This step tried: {tried}.".strip()
             self._lock(("lock",), backup, cause, next_step)
         self.report.changes += [Change(dotted(e.location), e.old, e.new) for e in edits]
         for floor_edit in floor_edits:
