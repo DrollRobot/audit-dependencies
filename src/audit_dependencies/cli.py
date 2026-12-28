@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import sys
 from collections.abc import Sequence
+from contextlib import AbstractContextManager, nullcontext
 from pathlib import Path
 
 from audit_dependencies.report import (
@@ -17,7 +18,8 @@ from audit_dependencies.report import (
     render_json,
     render_text,
 )
-from audit_dependencies.runner import run_audit
+from audit_dependencies.runner import NoProgress, Progress, run_audit
+from audit_dependencies.style import Output
 from audit_dependencies.transport import HttpsTransport
 from audit_dependencies.uv import find_uv
 
@@ -69,17 +71,10 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     return args
 
 
-def progress(message: str) -> None:
-    """Print a progress message to stderr, so stdout holds only the report.
-
-    Args:
-        message: The message.
-    """
-    print(f"  {message}", file=sys.stderr, flush=True)
-
-
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the audit and print the report.
+
+    The text format shows a progress bar on stderr, so stdout holds only the report.
 
     Args:
         argv: The arguments, without the program name. ``None`` reads ``sys.argv``.
@@ -92,15 +87,19 @@ def main(argv: Sequence[str] | None = None) -> int:
     if not start.is_dir():
         print(f"ERROR: Not a folder: {start}", file=sys.stderr)
         return EXIT_ERROR
+    showing: AbstractContextManager[Progress] = nullcontext(NoProgress())
+    if args.format == "text":
+        showing = Output(sys.stderr).progress()
     transport = HttpsTransport()
     try:
-        report = run_audit(
-            start.resolve(),
-            fix=args.fix,
-            transport=transport,
-            uv_factory=find_uv,
-            progress=progress,
-        )
+        with showing as progress:
+            report = run_audit(
+                start.resolve(),
+                fix=args.fix,
+                transport=transport,
+                uv_factory=find_uv,
+                progress=progress,
+            )
     except KeyboardInterrupt:
         print("Cancelled.", file=sys.stderr)
         return EXIT_CANCELLED

@@ -103,6 +103,33 @@ def relock_when_floored(root: Path, edges: dict[str, str] = EDGES) -> FakeUv:
     return uv
 
 
+class Recorder:
+    """Records each stage's label, total and number of finished items."""
+
+    def __init__(self) -> None:
+        self.stages: list[tuple[str, int | None]] = []
+        self.done: list[int] = []
+
+    def stage(self, label: str, total: int | None = None) -> None:
+        self.stages.append((label, total))
+        self.done.append(0)
+
+    def advance(self) -> None:
+        self.done[-1] += 1
+
+
+def stages_of(
+    root: Path, index: FakeIndex, uv: FakeUv, *, fix: bool
+) -> list[tuple[str, int | None]]:
+    """Run the audit, check that every counted stage finished, and return the stages."""
+    seen = Recorder()
+    report = run_audit(root, fix=fix, transport=index, uv_factory=lambda _root: uv, progress=seen)
+    assert report.error is None
+    totals = [total for _, total in seen.stages]
+    assert seen.done == [total or 0 for total in totals]
+    return seen.stages
+
+
 def text_of(root: Path) -> str:
     return (root / "pyproject.toml").read_text("utf-8")
 
@@ -582,3 +609,57 @@ def test_a_failed_upgrade_stops_the_run(project: Path) -> None:
     assert report.error_next_step == UPGRADE_NEXT_STEP
     assert uv.calls == [("lock", "--upgrade")]
     assert index.requests == []
+
+
+# --- progress -----------------------------------------------------------------------------
+
+
+def test_report_only_mode_reports_its_stages(project: Path) -> None:
+    assert stages_of(project, make_index(), FakeUv(), fix=False) == [
+        ("Checking uv.lock", None),
+        ("Reading direct dependencies", 2),
+        ("Asking OSV about direct dependencies", None),
+        ("Reading vulnerability details", 1),
+        ("Reading transitive dependencies", 2),
+        ("Asking OSV about transitive dependencies", None),
+        ("Reading vulnerability details", 1),
+        ("Checking transitive dependencies", 2),
+    ]
+
+
+def test_checking_the_recorded_floors_is_one_stage(tmp_path: Path) -> None:
+    write_project(tmp_path, FLOORED, {**LOCKED, "urllib3": "2.6.0"}, extra=EDGES)
+
+    stages = stages_of(tmp_path, make_index(), FakeUv(), fix=False)
+
+    assert stages[:3] == [
+        ("Checking uv.lock", None),
+        ("Checking security floors", 1),
+        ("Reading direct dependencies", 2),
+    ]
+
+
+def test_fix_mode_reports_uv_commands_and_the_final_check(project: Path) -> None:
+    stages = stages_of(project, make_index(), relock_when_floored(project), fix=True)
+
+    assert stages[0] == ("Running uv lock --upgrade", None)
+    assert stages.count(("Running uv lock", None)) == 2
+    assert stages[-1] == ("Running uv lock", None)
+
+
+def test_versions_locked_by_the_fix_are_a_stage_when_they_are_new(project: Path) -> None:
+    uv = FakeUv()
+
+    def on_run(args: tuple[str, ...]) -> None:
+        if "urllib3>=2.6.0" in text_of(project):
+            locked = {**LOCKED, "urllib3": "2.6.0", "new-package": "1.0"}
+            edges = {"keyring": 'dependencies = [{ name = "new-package" }, { name = "urllib3" }]'}
+            (project / "uv.lock").write_text(lock_text("demo", locked, extra=edges), "utf-8")
+
+    uv.on_run = on_run
+    index = make_index()
+    index.release("new-package", "1.0")
+
+    stages = stages_of(project, index, uv, fix=True)
+
+    assert stages[-1] == ("Asking OSV about the new locked versions", None)

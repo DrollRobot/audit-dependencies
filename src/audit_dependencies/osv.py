@@ -19,7 +19,7 @@ version text ``not-a-version``.
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
 from urllib.parse import quote
@@ -119,12 +119,15 @@ def query_batch(transport: Transport, queries: Iterable[Query]) -> dict[Query, f
     return {query: frozenset(ids) for query, ids in found.items()}
 
 
-def fetch_advisories(transport: Transport, ids: Iterable[str]) -> dict[str, Advisory]:
+def fetch_advisories(
+    transport: Transport, ids: Iterable[str], on_read: Callable[[], None] | None = None
+) -> dict[str, Advisory]:
     """Get the details of each advisory.
 
     Args:
         transport: The HTTP client.
         ids: Advisory IDs. Repeats are fetched once.
+        on_read: Called after each advisory is read, or ``None``.
 
     Returns:
         Each advisory, by ID.
@@ -142,6 +145,8 @@ def fetch_advisories(transport: Transport, ids: Iterable[str]) -> dict[str, Advi
         data = transport.get(OSV_HOST, f"/v1/vulns/{quote(advisory_id, safe='')}")
         advisory = parse_advisory(advisory_id, data)
         advisories[advisory.id] = advisory
+        if on_read is not None:
+            on_read()
     return advisories
 
 

@@ -29,9 +29,10 @@ When the step fails, or is cancelled, it puts both files back.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
+from typing import Protocol
 
 from packaging.utils import NormalizedName
 from packaging.version import InvalidVersion, Version
@@ -112,7 +113,6 @@ from audit_dependencies.report import (
 from audit_dependencies.transport import Transport
 from audit_dependencies.uv import UvRunner
 
-Progress = Callable[[str], None]
 UvFactory = Callable[[Path], UvRunner]
 
 STALE_LOCK_NEXT_STEP = "Run `uv lock`, or run this command with --fix."
@@ -128,12 +128,36 @@ NO_SECURITY_FLOOR_NOTE = "no release above every vulnerable version is free of a
 LOCKED_REASON = "its locked version has advisories"
 
 
-def _quiet(_message: str) -> None:
-    """Ignore a progress message.
+class Progress(Protocol):
+    """Shows how far the audit is."""
 
-    Args:
-        _message: The message.
-    """
+    def stage(self, label: str, total: int | None = None) -> None:
+        """Start a stage, which replaces the last one.
+
+        Args:
+            label: What the stage does.
+            total: The number of items, or ``None`` when it is not known.
+        """
+        ...
+
+    def advance(self) -> None:
+        """Count one item of the current stage as done."""
+        ...
+
+
+class NoProgress:
+    """Shows nothing."""
+
+    def stage(self, label: str, total: int | None = None) -> None:
+        """Ignore the stage.
+
+        Args:
+            label: What the stage does.
+            total: The number of items, or ``None``.
+        """
+
+    def advance(self) -> None:
+        """Ignore the item."""
 
 
 def run_audit(
@@ -142,7 +166,7 @@ def run_audit(
     fix: bool,
     transport: Transport,
     uv_factory: UvFactory,
-    progress: Progress = _quiet,
+    progress: Progress | None = None,
 ) -> Report:
     """Run the audit and return its report.
 
@@ -155,14 +179,14 @@ def run_audit(
         fix: Change pyproject.toml and uv.lock.
         transport: The HTTP client for PyPI and OSV.
         uv_factory: Returns a uv runner for the project folder.
-        progress: Called with a short message before each slow step.
+        progress: Told about each stage and finished item, or ``None``.
 
     Returns:
         The report.
     """
     report = Report(fix=fix)
     try:
-        _Audit(report, transport, progress).run(start, uv_factory)
+        _Audit(report, transport, progress or NoProgress()).run(start, uv_factory)
     except AuditError as error:
         report.error = str(error)
         report.error_next_step = error.next_step
@@ -232,7 +256,7 @@ class _Audit:
         Args:
             report: The report to fill in.
             transport: The HTTP client for PyPI and OSV.
-            progress: Called with a short message before each slow step.
+            progress: Told about each stage and finished item.
         """
         self.report = report
         self.transport = transport
@@ -278,7 +302,7 @@ class _Audit:
         if self.report.fix:
             self._lock(("lock", "--upgrade"), original, "", UPGRADE_NEXT_STEP)
         else:
-            self.progress("Checking that uv.lock is up to date: uv lock --check")
+            self.progress.stage("Checking uv.lock")
             result = self.uv.run("lock", "--check")
             if not result.ok:
                 raise ProjectError(
@@ -297,7 +321,7 @@ class _Audit:
 
         edits = self._audit_direct(checked)
         if self.report.fix and edits:
-            self._write(edits, "Raising floors in pyproject.toml")
+            self._write(edits)
             self.report.direct = [
                 replace(f, status=FIXED) if f.status == SUGGESTED else f for f in self.report.direct
             ]
@@ -328,7 +352,7 @@ class _Audit:
         floors = read_floors(data)
         if not floors:
             return
-        self.progress(f"Checking whether {len(floors)} security floors are still needed")
+        self.progress.stage("Checking security floors", len(floors))
         all_lines = all_dependency_lines(data)
         locked = read_lock(self.lockfile)
         direct, _ = dependency_lines(data, own_name)
@@ -337,7 +361,7 @@ class _Audit:
         findings: list[FloorFinding] = []
         edits: list[LineEdit] = []
         floor_edits: list[FloorEdit] = []
-        for name in floors:
+        for name in self._counted(floors):
             mine = [line for line in all_lines if line.name == name]
             if mine:
                 check = self._floor_check(name, locked, checked, own_name)
@@ -354,7 +378,6 @@ class _Audit:
             return
         self._write(
             edits,
-            "Removing security floors that are no longer needed",
             floor_edits,
             cause="",
             next_step=UPGRADE_NEXT_STEP,
@@ -447,9 +470,7 @@ class _Audit:
             AuditError: A lookup failed, or a rewritten line failed its checks.
         """
         names = sorted({line.name for line in lines})
-        self.progress(f"Reading the versions of {len(names)} direct dependencies from PyPI")
-        for name in names:
-            self._releases(name)
+        self._read_releases(names, "direct dependencies")
         queries = [
             Query(line.name, release.text)
             for line in lines
@@ -457,7 +478,7 @@ class _Audit:
                 line.requirement.specifier, self._releases(line.name).releases
             )
         ]
-        found = self._ask_osv(queries)
+        found = self._ask_osv(queries, "direct dependencies")
         self.report.lines_checked = len(lines)
         self.report.versions_checked = len(set(queries))
 
@@ -509,24 +530,20 @@ class _Audit:
         self.report.transitive_checked = len(names)
         if not names:
             return []
-        self.progress(f"Reading the versions of {len(names)} transitive dependencies from PyPI")
+        self._read_releases(names, "transitive dependencies")
         queries = [Query(n, r.text) for n in names for r in self._releases(n).releases]
-        found = self._ask_osv([*queries, *(Query(p.name, _version_text(p)) for p in packages)])
+        queries += [Query(p.name, _version_text(p)) for p in packages]
+        found = self._ask_osv(queries, "transitive dependencies")
         vulnerable = {
             n: [r for r in self._releases(n).releases if found[Query(n, r.text)]] for n in names
         }
-        with_advisories = [n for n in names if vulnerable[n]]
-        if with_advisories:
-            self.progress(
-                f"Reading the dependency rules for {len(with_advisories)} transitive "
-                "dependencies with known advisories"
-            )
+        self.progress.stage("Checking transitive dependencies", len(names))
         locked = read_lock(self.lockfile)
         direct, _ = dependency_lines(read_toml(self.pyproject), own_name)
         checked, _ = split_by_source(direct, locked)
 
         findings: list[TransitiveFinding] = []
-        for name in names:
+        for name in self._counted(names):
             mine = [p for p in packages if p.name == name]
             bad_locked = [p for p in mine if found[Query(name, _version_text(p))]]
             if not vulnerable[name] and not bad_locked:
@@ -601,7 +618,7 @@ class _Audit:
             if new != old:
                 floor_edits.append(FloorEdit(name, new))
         if floor_edits:
-            self._write([], "Updating the security floor record", floor_edits, relock=False)
+            self._write([], floor_edits, relock=False)
 
     def _audit_locked(self, packages: Sequence[LockedPackage]) -> list[TransitiveFinding]:
         """Check the locked version of each transitive package.
@@ -618,7 +635,9 @@ class _Audit:
         """
         if not packages:
             return []
-        found = self._ask_osv(Query(p.name, _version_text(p)) for p in packages)
+        found = self._ask_osv(
+            (Query(p.name, _version_text(p)) for p in packages), "the new locked versions"
+        )
         findings: list[TransitiveFinding] = []
         for package in packages:
             ids = found[Query(package.name, _version_text(package))]
@@ -715,7 +734,7 @@ class _Audit:
             FloorEdit(name, FloorRecord(version, used_by.get(name, ())))
             for name, (_, version) in planned.items()
         ]
-        self._write(edits, "Adding security floors for transitive packages", floor_edits)
+        self._write(edits, floor_edits)
 
         packages, _ = transitive_packages(read_lock(self.lockfile), direct_names, own_name)
         recheck = self._audit_locked(packages)
@@ -792,13 +811,44 @@ class _Audit:
                 self.report.unparsable[name] = len(releases.unparsable)
         return self.releases[name]
 
-    def _ask_osv(self, queries: Iterable[Query]) -> dict[Query, frozenset[str]]:
+    def _read_releases(self, names: Sequence[NormalizedName], about: str) -> None:
+        """Read the releases of several packages from PyPI, as one stage.
+
+        Args:
+            names: The package names, normalized.
+            about: What the packages are, for the stage's label.
+
+        Raises:
+            AuditError: A lookup failed.
+        """
+        self.progress.stage(f"Reading {about}", len(names))
+        for name in self._counted(names):
+            self._releases(name)
+
+    def _counted[Item](self, items: Iterable[Item]) -> Iterator[Item]:
+        """Loop over the current stage's items, counting each one after its turn.
+
+        Args:
+            items: The items.
+
+        Yields:
+            Each item.
+        """
+        for item in items:
+            yield item
+            self.progress.advance()
+
+    def _ask_osv(
+        self, queries: Iterable[Query], about: str | None = None
+    ) -> dict[Query, frozenset[str]]:
         """Ask OSV about each query, and read the details of each new advisory.
 
         Each query is sent once per run. Later calls reuse the earlier answers.
 
         Args:
             queries: The questions.
+            about: What the questions are about, for the stage's label. ``None`` starts no
+                stage, for a lookup that is part of another stage.
 
         Returns:
             The advisory IDs for each query, withdrawn ones removed.
@@ -809,19 +859,22 @@ class _Audit:
         unique = list(dict.fromkeys(queries))
         new = [query for query in unique if query not in self.answers]
         if new:
-            self.progress(f"Asking OSV about {len(new)} versions")
+            if about is not None:
+                self.progress.stage(f"Asking OSV about {about}")
             found = query_batch(self.transport, new)
             new_ids = {i for ids in found.values() for i in ids} - self.report.advisories.keys()
             if new_ids:
-                self.progress(f"Reading {len(new_ids)} advisories from OSV")
-                self.report.advisories.update(fetch_advisories(self.transport, new_ids))
+                on_read = None
+                if about is not None:
+                    self.progress.stage("Reading vulnerability details", len(new_ids))
+                    on_read = self.progress.advance
+                self.report.advisories.update(fetch_advisories(self.transport, new_ids, on_read))
             self.answers.update(found)
         return active_ids({q: self.answers[q] for q in unique}, self.report.advisories)
 
     def _write(
         self,
         edits: Sequence[LineEdit],
-        message: str,
         floor_edits: Sequence[FloorEdit] = (),
         *,
         cause: str = LOCK_CONFLICT_CAUSE,
@@ -835,7 +888,6 @@ class _Audit:
 
         Args:
             edits: The changes to dependency lines.
-            message: The progress message.
             floor_edits: The changes to the security floor record.
             cause: The likely reason for a failed ``uv lock``, or ``""``.
             next_step: What to do when ``uv lock`` fails.
@@ -845,7 +897,6 @@ class _Audit:
             AuditError: The edits failed their checks, or ``uv lock`` failed. Both files are put
                 back as they were before this step.
         """
-        self.progress(message)
         try:
             text = self.pyproject.read_bytes().decode("utf-8")
         except (OSError, UnicodeDecodeError) as error:  # fmt: skip
@@ -885,7 +936,7 @@ class _Audit:
             AuditError: The command failed.
         """
         command = "uv " + " ".join(args)
-        self.progress(f"Running {command}")
+        self.progress.stage(f"Running {command}")
         try:
             result = self.uv.run(*args)
         except BaseException:

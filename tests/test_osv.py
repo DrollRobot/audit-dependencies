@@ -149,6 +149,17 @@ def test_fetch_advisories_rejects_unexpected_characters_before_any_request() -> 
     assert index.requests == []
 
 
+def test_fetch_advisories_reports_each_one_it_reads() -> None:
+    index = FakeIndex()
+    index.vulnerable(NAME, ["1.0"], "GHSA-a")
+    index.vulnerable(NAME, ["1.0"], "GHSA-b")
+    read: list[None] = []
+
+    fetch_advisories(index, ["GHSA-a", "GHSA-b", "GHSA-a"], lambda: read.append(None))
+
+    assert len(read) == 2
+
+
 def test_active_ids_drops_withdrawn_advisories() -> None:
     index = FakeIndex()
     index.vulnerable(NAME, ["1.0"], "GHSA-live")

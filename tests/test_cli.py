@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import json
 from pathlib import Path
 from typing import Any
@@ -21,6 +22,24 @@ def fake_run(report: Report, seen: dict[str, Any]) -> Any:
         return report
 
     return run
+
+
+class Terminal(io.StringIO):
+    """A stream that says it is a terminal."""
+
+    def isatty(self) -> bool:
+        return True
+
+
+def run_with_progress(monkeypatch: pytest.MonkeyPatch, root: Path) -> None:
+    """Replace the audit with one that reports a stage."""
+
+    def run(start: Path, **kwargs: Any) -> Report:
+        kwargs["progress"].stage("Reading things", 1)
+        kwargs["progress"].advance()
+        return Report(fix=False, root=root)
+
+    monkeypatch.setattr(cli, "run_audit", run)
 
 
 def test_parse_args_defaults_to_the_current_folder(
@@ -83,3 +102,50 @@ def test_main_returns_130_when_cancelled(monkeypatch: pytest.MonkeyPatch, tmp_pa
     monkeypatch.setattr(cli, "run_audit", cancel)
 
     assert cli.main([str(tmp_path)]) == 130
+
+
+@pytest.mark.parametrize("report_format", ["text", "json"])
+def test_no_progress_is_printed_when_stderr_is_not_a_terminal(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    report_format: str,
+) -> None:
+    run_with_progress(monkeypatch, tmp_path)
+
+    cli.main([str(tmp_path), "--format", report_format])
+
+    assert capsys.readouterr().err == ""
+
+
+@pytest.mark.parametrize(("report_format", "shown"), [("text", True), ("json", False)])
+def test_only_the_text_format_shows_progress_in_a_terminal(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, report_format: str, shown: bool
+) -> None:
+    terminal = Terminal()
+    monkeypatch.setenv("TERM", "xterm-256color")
+    monkeypatch.setattr("sys.stderr", terminal)
+    run_with_progress(monkeypatch, tmp_path)
+
+    cli.main([str(tmp_path), "--format", report_format])
+
+    assert ("Reading things" in terminal.getvalue()) is shown
+
+
+def test_the_bar_is_erased_before_the_cancelled_message(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    terminal = Terminal()
+    monkeypatch.setenv("TERM", "xterm-256color")
+    monkeypatch.setattr("sys.stderr", terminal)
+
+    def cancel(start: Path, **kwargs: Any) -> Report:
+        kwargs["progress"].stage("Reading things", 1)
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(cli, "run_audit", cancel)
+
+    assert cli.main([str(tmp_path)]) == 130
+    before, after = terminal.getvalue().rsplit("Cancelled.", 1)
+    assert after == "\n"
+    assert before.endswith("\x1b[2K")
