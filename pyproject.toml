@@ -6,6 +6,7 @@ readme = "README.md"
 requires-python = "==3.14.*"
 dependencies = [
     "packaging>=26.0,<27",
+    "rich>=15,<16",
     "tomlkit>=0.13,<1",
 ]
 
