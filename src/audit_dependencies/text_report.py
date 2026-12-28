@@ -208,7 +208,7 @@ def _cells(row: _Row) -> tuple[Line, ...]:
     new = clean(split_rule(row.new or "")[1], limit=None)
     rule: Line = Span(new, Role.ACCENT) if row.new else Span(old, Role.DIM)
     if row.old and row.new:
-        rule = (Span(f"{old} -> ", Role.DIM), Span(new, Role.ACCENT))
+        rule = (Span(f"{old or '(any)'} -> ", Role.DIM), Span(new, Role.ACCENT))
     return (
         Span(row.verb, Role.DIM),
         Span(clean(split_rule(row.new or row.old or "")[0], limit=None), Role.STRONG),
@@ -366,7 +366,9 @@ def _print_skipped(report: Report, out: Output, *, verbose: bool) -> None:
             else f"{s.subject} ({s.reason.split(' (')[0]})"
             for s in report.skipped
         ]
-        out.line(Span(f"Not checked: {clean('; '.join(items), limit=None)}", Role.DIM))
+        out.line(
+            Span(f"Not checked: {clean('; '.join(dict.fromkeys(items)), limit=None)}", Role.DIM)
+        )
     if report.unparsable and verbose:
         listed = ", ".join(f"{name} ({count})" for name, count in sorted(report.unparsable.items()))
         out.line(Span(f"PyPI versions that are not valid version numbers: {listed}", Role.DIM))

@@ -31,7 +31,7 @@ automatically on every commit.
   through the `UvRunner` protocol in `uv.py`. `runner.run_audit` takes a transport and a function
   that returns a uv runner as arguments, so tests pass fakes instead.
 - An error that stops the audit is a subclass of `AuditError` in `errors.py`. Each one carries
-  a next step, which the report prints under "Next steps". The command then exits with
+  a next step, which the report prints with the error. The command then exits with
   status 2.
 
 ### Public API

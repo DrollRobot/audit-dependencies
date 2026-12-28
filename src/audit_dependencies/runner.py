@@ -1000,8 +1000,7 @@ def _no_floor_note(line: DependencyLine) -> str:
         return "the line pins a vulnerable version. Choose a fixed version and change the pin."
     return (
         "no allowed version is above every vulnerable one. The fix needs a higher upper bound, "
-        "or no fixed release exists yet. Run with --verbose to compare the fixed versions with "
-        "the rule."
+        "or no fixed release exists yet."
     )
 
 

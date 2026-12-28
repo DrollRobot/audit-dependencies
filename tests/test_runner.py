@@ -642,6 +642,18 @@ def test_a_vulnerable_floor_that_fix_removes_is_only_a_removal(
     assert "vulnerability details" not in text
 
 
+def test_a_decision_note_does_not_name_an_option_the_user_may_already_use(
+    tmp_path: Path,
+) -> None:
+    pyproject = PYPROJECT.replace("keyring>=25.0,<26", "keyring>=25.0,<25.4")
+    write_project(tmp_path, pyproject, {**LOCKED, "keyring": "25.3"}, extra=EDGES)
+
+    text = printed(audit(tmp_path, make_index(), FakeUv(), fix=False), verbose=True)
+
+    assert "No allowed version is above every vulnerable one." in text
+    assert "--verbose" not in text
+
+
 @pytest.mark.parametrize("verbose", [False, True])
 def test_a_failed_raise_names_the_line_it_tried(project: Path, verbose: bool) -> None:
     uv = FakeUv()

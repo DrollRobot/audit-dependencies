@@ -1,8 +1,8 @@
 """The errors that stop the audit. Each one makes the command exit with status 2.
 
-Each error carries a next step: what the person running the command should do about it. The
-report prints it under "Next steps". Each class has a default next step. The code that raises an
-error gives a more specific one when it knows more.
+Each error carries a next step: what the person running the command should do about it. Both
+reports print it with the error. Each class has a default next step. The code that raises an error
+gives a more specific one when it knows more.
 """
 
 from __future__ import annotations

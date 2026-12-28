@@ -223,6 +223,21 @@ def test_fixed_changes_come_from_the_edits() -> None:
     )
 
 
+def test_a_line_with_no_version_rule_shows_any_as_its_old_rule() -> None:
+    report = fixed_report(Change("dependency-groups.dev", "ruff", "ruff>=0.15.1"))
+
+    assert "  raise  ruff  (any) -> >=0.15.1  dependency-groups.dev\n" in plain(report)
+
+
+def test_a_package_that_two_lists_skip_is_named_once() -> None:
+    report = Report(fix=False, root=Path("/project"), lines_checked=1)
+    for where in ("project.dependencies", "dependency-groups.dev"):
+        report.skipped.append(Skipped("my-library>=1", where, "not from PyPI in uv.lock (git)"))
+
+    assert "\nNot checked: my-library>=1 (not from PyPI in uv.lock)\n" in plain(report)
+    assert plain(report, verbose=True).count("my-library>=1") == 2
+
+
 # --- decisions ----------------------------------------------------------------------------
 
 
