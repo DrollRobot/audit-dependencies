@@ -22,6 +22,10 @@ list includes an extra with a line that names the project and that extra, such a
 A package that no list reaches without a marker gets no floor. A floor line without the same
 marker would install the package where it is not needed.
 
+A package that already has floor lines gets another one when a list that needs the floor, by the
+same order, is not covered. For example, a package floored only in a group needs a line in
+``[project] dependencies`` when a new runtime dependency installs it.
+
 One test decides both whether a transitive package gets a new floor and whether a recorded floor
 stays, so a floor added on one run is not removed on the next. Package X needs no floor when
 either of these is true:
@@ -214,6 +218,38 @@ def floor_targets(
         loc for loc in reaching if _under(loc, DEPENDENCY_GROUPS)
     ]
     return tuple(loc for loc in chosen if not _includes_another(loc, chosen, includes))
+
+
+def missing_floor_lists(
+    name: NormalizedName,
+    lines: Sequence[DependencyLine],
+    locked: Sequence[LockedPackage],
+    includes: Mapping[Location, Collection[Location]],
+    own_name: NormalizedName,
+) -> tuple[Location, ...]:
+    """Return the dependency lists that need a floor line for a floored package and have none.
+
+    Args:
+        name: The floored package, normalized.
+        lines: Every dependency line in pyproject.toml, floor lines included.
+        locked: The packages in uv.lock, with their edges.
+        includes: From :func:`~audit_dependencies.project.included_lists`.
+        own_name: The project's normalized name.
+
+    Returns:
+        The lists :func:`floor_targets` picks, without those that a floor line already covers: a
+        line in the list itself, in a list it includes, or in ``[project] dependencies``, which
+        every install gets. The package's own floor lines do not count as installing it.
+    """
+    covered = {line.location for line in lines if line.name == name}
+    if DEPENDENCIES in covered:
+        return ()
+    reach = unconditional_reach([line for line in lines if line.name != name], locked, own_name)
+    return tuple(
+        location
+        for location in floor_targets(name, reach, includes)
+        if covered.isdisjoint({location, *_installed_with(location, includes)})
+    )
 
 
 def parents_of(

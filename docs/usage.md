@@ -79,7 +79,8 @@ urllib3 = { safe-floor = "2.6.0", used-by = ["requests"] }
   needs it. Groups are not published, so a floor in a group protects only the
   project's own environments. A list that includes another list getting the
   line gets no line of its own. For example, `dev = [{include-group =
-  "test"}]` gets no line when `test` gets one.
+  "test"}]` gets no line when `test` gets one. When a new dependency brings a
+  floored package into a list with no floor for it, that list gets a line too.
 - **The record:** `[tool.audit-dependencies.transitive]` lists each floored
   package. Every dependency line for a listed package is a security floor
   line. `safe-floor` is the version the line starts at. `used-by` names the

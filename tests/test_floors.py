@@ -14,6 +14,7 @@ from audit_dependencies.floors import (
     Parent,
     check_floor,
     floor_targets,
+    missing_floor_lists,
     parents_of,
     pulled_in_by,
     safe_floor_of,
@@ -36,6 +37,7 @@ GROUP_DEV: Location = ("dependency-groups", "dev")
 GROUP_SECRETS: Location = ("dependency-groups", "secrets")
 GROUP_TEST: Location = ("dependency-groups", "test")
 X = canonicalize_name("urllib3")
+Includes = dict[Location, set[Location]]
 
 
 def n(name: str) -> NormalizedName:
@@ -253,6 +255,57 @@ def test_including_a_list_that_is_not_chosen_changes_nothing() -> None:
     reach = {GROUP_DEV: {X}, GROUP_SECRETS: {X}}
 
     assert floor_targets(X, reach, {GROUP_DEV: {GROUP_TEST}}) == (GROUP_DEV, GROUP_SECRETS)
+
+
+# --- missing_floor_lists ------------------------------------------------------------------
+
+
+def missing(
+    dependencies: str, tables: str, includes: Includes | None = None
+) -> tuple[Location, ...]:
+    """Check urllib3 in a project where both requests and pytest depend on it."""
+    text = f'[project]\nname = "demo"\ndependencies = [{dependencies}]\n{tables}'
+    lines = all_dependency_lines(tomllib.loads(text))
+    locked = [
+        package("demo"),
+        package("requests", Edge(X)),
+        package("pytest", Edge(X)),
+        package("ruff"),
+        package("urllib3"),
+    ]
+    return missing_floor_lists(X, lines, locked, includes or {}, OWN)
+
+
+GROUP_LINES = '[dependency-groups]\ntest = ["pytest", "urllib3>=2.6"]\n'
+
+
+@pytest.mark.regression
+def test_a_group_floor_does_not_cover_the_runtime_list() -> None:
+    assert missing('"requests"', GROUP_LINES) == (DEPENDENCIES,)
+
+
+def test_a_floor_line_does_not_count_as_installing_its_own_package() -> None:
+    assert missing('"ruff"', GROUP_LINES) == ()
+
+
+def test_a_runtime_floor_covers_every_list() -> None:
+    assert missing('"requests", "urllib3>=2.6"', '[dependency-groups]\ntest = ["pytest"]\n') == ()
+
+
+def test_each_group_without_a_floor_line_is_missing_one() -> None:
+    tables = GROUP_LINES + 'dev = ["requests"]\n'
+
+    assert missing("", tables) == (GROUP_DEV,)
+
+
+def test_a_floor_line_in_an_included_group_covers_the_group() -> None:
+    tables = '[dependency-groups]\ntest = ["urllib3>=2.6"]\ndev = ["requests"]\n'
+
+    assert missing("", tables, {GROUP_DEV: {GROUP_TEST}}) == ()
+
+
+def test_a_package_installed_only_under_a_condition_is_not_missing_a_line() -> None:
+    assert missing("\"requests; sys_platform == 'win32'\"", GROUP_LINES) == ()
 
 
 # --- parents_of ---------------------------------------------------------------------------

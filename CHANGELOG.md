@@ -17,6 +17,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The text report shows only changes, decisions and the result.
 - `--format json` leaves out vulnerability details. Add `--verbose` to get every key.
 
+### Fixed
+
+- A package with a security floor in one dependency list now also gets one in other lists
+  that install it.
+
 ## [0.1.0] - 2026-12-05 - Initial release
 
 ### Added

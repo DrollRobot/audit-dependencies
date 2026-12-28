@@ -614,6 +614,84 @@ def test_a_failed_upgrade_stops_the_run(project: Path) -> None:
     assert index.requests == []
 
 
+# --- recorded floors that miss a list -----------------------------------------------------
+
+# urllib3 has a floor only in the dev group, but keyring installs it at runtime.
+GROUP_FLOOR = f"""[project]
+name = "demo"
+version = "0.1.0"
+dependencies = [
+    "keyring>=25.5,<27",
+]
+
+[dependency-groups]
+dev = [
+    "ruff>=0.15,<0.17",
+    "urllib3>=2.6.0",  # {FLOOR_COMMENT}
+]
+
+{FLOOR_TABLE}
+urllib3 = {{ safe-floor = "2.6.0", used-by = ["ruff"] }}
+"""
+FIXED_LOCK = {**LOCKED, "urllib3": "2.6.0"}
+
+
+def test_a_floor_missing_from_a_list_that_installs_the_package_is_suggested(
+    tmp_path: Path,
+) -> None:
+    write_project(tmp_path, GROUP_FLOOR, FIXED_LOCK, extra=EDGES)
+    index = make_index()
+    keyring_requires(index, "urllib3>=2")
+    index.requires[("keyring", "26.0")] = ["urllib3>=2"]
+
+    report = audit(tmp_path, index, FakeUv(), fix=False)
+
+    assert exit_code(report) == 1
+    assert [f.status for f in report.floors] == [FLOOR_KEPT]
+    [finding] = report.transitive
+    assert (finding.package.name, finding.status) == ("urllib3", SUGGESTED)
+    assert (finding.new_text, finding.targets) == ("urllib3>=2.6.0", ("project.dependencies",))
+    assert finding.advisories == ("GHSA-u",)
+    assert finding.reason == (
+        "keyring 25.5 allows urllib3 2.5.0, and project.dependencies has no floor line for it"
+    )
+
+
+def test_fix_adds_a_missing_floor_line_once(tmp_path: Path) -> None:
+    write_project(tmp_path, GROUP_FLOOR, FIXED_LOCK, extra=EDGES)
+    index = make_index()
+    keyring_requires(index, "urllib3>=2")
+    index.requires[("keyring", "26.0")] = ["urllib3>=2"]
+
+    report = audit(tmp_path, index, FakeUv(), fix=True)
+
+    assert exit_code(report) == 0
+    assert [(f.package.name, f.status) for f in report.transitive] == [("urllib3", FIXED)]
+    text = text_of(tmp_path)
+    assert text.count(f'    "urllib3>=2.6.0",  # {FLOOR_COMMENT}\n') == 2
+    assert text.index('"urllib3>=2.6.0"') < text.index("[dependency-groups]")
+    assert text.endswith(f"{FLOOR_TABLE}\n{KEYRING_ENTRY}\n")
+
+    again = audit(tmp_path, index, FakeUv(), fix=True)
+
+    assert (exit_code(again), again.transitive, again.changes) == (0, [], [])
+    assert text_of(tmp_path) == text
+
+
+def test_a_missing_floor_list_is_never_looked_up_for_a_package_not_from_pypi(
+    tmp_path: Path,
+) -> None:
+    sources = {"urllib3": '{ git = "https://git.example/urllib3" }'}
+    write_project(tmp_path, GROUP_FLOOR, LOCKED, sources, EDGES)
+    index = make_index()
+
+    report = audit(tmp_path, index, FakeUv(), fix=False)
+
+    assert report.error is None
+    assert report.transitive == []
+    assert not index.asked_about("urllib3")
+
+
 # --- the text report of a whole run -------------------------------------------------------
 
 

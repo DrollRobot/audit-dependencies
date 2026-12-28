@@ -7,7 +7,8 @@ Report-only mode:
 3. Check every allowed version of each direct dependency line.
 4. Find the transitive packages that need a security floor, and work out where each floor
    would go. A package needs one when a package that depends on it allows a vulnerable
-   version of it (see floors.py), or when its locked version is vulnerable.
+   version of it (see floors.py), or when its locked version is vulnerable. A package
+   that has a floor needs another line in each list that installs it without one.
 
 ``--fix`` mode:
 
@@ -34,7 +35,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Protocol
 
-from packaging.utils import NormalizedName
+from packaging.utils import NormalizedName, canonicalize_name
 from packaging.version import InvalidVersion, Version
 
 from audit_dependencies.checks import (
@@ -61,6 +62,7 @@ from audit_dependencies.floors import (
     check_floor,
     conditional_note,
     floor_targets,
+    missing_floor_lists,
     parents_of,
     pulled_in_by,
     safe_floor_of,
@@ -331,6 +333,7 @@ class _Audit:
         )
         self.report.skipped += skipped_locked
         findings = self._place_floors(self._audit_transitive(packages, own_name), own_name)
+        findings += self._audit_floor_lists(own_name)
         if self.report.fix:
             findings = self._fix_transitive(findings, direct_names, own_name)
             self._refresh_records(own_name)
@@ -570,6 +573,57 @@ class _Audit:
                     f"{name}>={floor.version}" if floor else None,
                     "" if floor else NO_SECURITY_FLOOR_NOTE,
                     reason=check.reason if check.needed else LOCKED_REASON,
+                )
+            )
+        return findings
+
+    def _audit_floor_lists(self, own_name: NormalizedName) -> list[TransitiveFinding]:
+        """Find the dependency lists that install a floored package but have no floor line.
+
+        Only floors that are still needed count. Packages that do not come from PyPI are left
+        out, because their releases cannot be looked up.
+
+        Args:
+            own_name: The project's normalized name.
+
+        Returns:
+            One finding per package, with the lists that need a line. Its status is
+            ``suggested`` when a release above every vulnerable one has no advisory, else
+            ``decision``.
+
+        Raises:
+            AuditError: Reading the project or a lookup failed.
+        """
+        data = read_toml(self.pyproject)
+        lines = all_dependency_lines(data)
+        locked = read_lock(self.lockfile)
+        includes = included_lists(data, own_name)
+        findings: list[TransitiveFinding] = []
+        for floor in self.report.floors:
+            name = canonicalize_name(floor.name)
+            mine = [package for package in locked if package.name == name]
+            if floor.status != FLOOR_KEPT or not mine or not all(p.from_pypi for p in mine):
+                continue
+            missing = missing_floor_lists(name, lines, locked, includes, own_name)
+            if not missing:
+                continue
+            releases = self._releases(name).releases
+            found = self._ask_osv(Query(name, r.text) for r in releases)
+            vulnerable = {r.version for r in releases if found[Query(name, r.text)]}
+            with_pre = any(_locked_version(p).is_prerelease for p in mine)
+            start = security_floor(releases, vulnerable, with_pre)
+            places = ", ".join(dotted(location) for location in missing)
+            self.targets[name] = missing
+            findings.append(
+                TransitiveFinding(
+                    mine[0],
+                    tuple(sorted({i for r in releases for i in found[Query(name, r.text)]})),
+                    start,
+                    SUGGESTED if start else DECISION,
+                    f"{name}>={start.version}" if start else None,
+                    "" if start else NO_SECURITY_FLOOR_NOTE,
+                    tuple(dotted(location) for location in missing) if start else (),
+                    f"{floor.reason}, and {places} has no floor line for it",
                 )
             )
         return findings
