@@ -1,4 +1,4 @@
-"""Print command-line output in one visual style: panels, tables and a status line.
+"""Print command-line output in one visual style: panels, tables, a status line, a progress bar.
 
 This module does not depend on the rest of the package. It imports only the standard library
 and ``rich``, so it can be copied to another project as is.
@@ -11,7 +11,7 @@ Callers give each piece of text a :class:`Role`, such as ``ATTENTION``, and neve
 
 - Terminal: rounded panels, color, and text wrapped to the terminal's width.
 - Plain, for a pipe or a file: the same text, indented under headings, with no color, no boxes
-  and no wrapping.
+  and no wrapping. The progress bar prints nothing.
 
 Text is printed as given. Square brackets are never read as ``rich`` markup. A character the
 stream's encoding cannot hold is printed as ``?``.
@@ -20,7 +20,8 @@ stream's encoding cannot hold is printed as ``?``.
 from __future__ import annotations
 
 import os
-from collections.abc import Sequence
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import TextIO
@@ -28,11 +29,20 @@ from typing import TextIO
 from rich import box
 from rich.console import Console, Group, RenderableType
 from rich.panel import Panel
+from rich.progress import (
+    BarColumn,
+    Progress,
+    SpinnerColumn,
+    TaskID,
+    TaskProgressColumn,
+    TextColumn,
+)
 from rich.table import Table
 from rich.text import Text
 
 INDENT = "  "
 COLUMN_GAP = 2
+BAR_WIDTH = 30
 
 
 class Role(StrEnum):
@@ -110,6 +120,40 @@ class Rows:
     """
 
     rows: tuple[tuple[Line, ...], ...]
+
+
+class ProgressBar:
+    """Shows one progress bar at a time. :meth:`Output.progress` creates it."""
+
+    def __init__(self, progress: Progress | None, fit: Callable[[str], str]) -> None:
+        """Set up the bar.
+
+        Args:
+            progress: The ``rich`` display, or ``None`` to print nothing.
+            fit: Replaces the characters the stream cannot hold.
+        """
+        self._progress = progress
+        self._fit = fit
+        self._task: TaskID | None = None
+
+    def stage(self, label: str, total: int | None = None) -> None:
+        """Start a stage of the work. Its bar replaces the last stage's bar.
+
+        Args:
+            label: What the stage does.
+            total: The number of items, or ``None`` when it is not known. The bar then moves
+                without showing a percentage.
+        """
+        if self._progress is None:
+            return
+        if self._task is not None:
+            self._progress.remove_task(self._task)
+        self._task = self._progress.add_task(self._fit(label), total=total)
+
+    def advance(self) -> None:
+        """Count one item of the current stage as done."""
+        if self._progress is not None and self._task is not None:
+            self._progress.advance(self._task)
 
 
 class Output:
@@ -218,6 +262,37 @@ class Output:
             self._console.print(self._text(text, bold_first=True))
         else:
             self._write(["", self._fit(f"RESULT: {label}" + (f" - {detail}" if detail else ""))])
+
+    @contextmanager
+    def progress(self) -> Iterator[ProgressBar]:
+        """Show a progress bar while the ``with`` block runs, then erase it.
+
+        The bar is also erased when the block raises, or is cancelled with Ctrl+C. The plain
+        form prints nothing.
+
+        Yields:
+            The bar. It appears when its first stage starts.
+        """
+        if not self.terminal:
+            yield ProgressBar(None, self._fit)
+            return
+        accent = self._palette.accent
+        with Progress(
+            # rich has no ASCII form for the dots spinner, so other encodings use "line".
+            SpinnerColumn("dots" if self._unicode else "line", style=accent),
+            TextColumn("{task.description}", markup=False),
+            BarColumn(
+                BAR_WIDTH,
+                style=self._palette.border,
+                complete_style=accent,
+                finished_style=accent,
+                pulse_style=accent,
+            ),
+            TaskProgressColumn("{task.percentage:>3.0f}%", style=accent, markup=False),
+            console=self._console,
+            transient=True,
+        ) as progress:
+            yield ProgressBar(progress, self._fit)
 
     def _write(self, lines: Sequence[str]) -> None:
         """Write lines to the stream without ``rich``.

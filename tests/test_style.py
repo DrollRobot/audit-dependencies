@@ -188,3 +188,79 @@ def test_the_module_imports_only_the_standard_library_and_rich() -> None:
             modules.add(node.module.split(".")[0])
 
     assert modules <= sys.stdlib_module_names | {"rich"}
+
+
+# --- progress -----------------------------------------------------------------------------
+
+SHOW_CURSOR = "\x1b[?25h"
+ERASE_LINE = "\x1b[2K"
+
+
+def two_steps(out: Output) -> None:
+    with out.progress() as bar:
+        bar.stage("Reading [x]", 2)
+        bar.advance()
+        bar.advance()
+
+
+def test_progress_prints_nothing_when_not_a_terminal() -> None:
+    assert show(two_steps, terminal=False) == ""
+
+
+def test_progress_shows_the_label_and_erases_the_bar() -> None:
+    text = show(two_steps, terminal=True)
+
+    assert "Reading [x]" in ANSI.sub("", text)
+    assert "100%" in text
+    after = text.rsplit("Reading [x]", 1)[1]
+    assert ERASE_LINE in after
+    assert SHOW_CURSOR in after
+
+
+def test_progress_restores_the_terminal_when_cancelled() -> None:
+    def cancel(out: Output) -> None:
+        with out.progress() as bar:
+            bar.stage("Reading", 2)
+            raise KeyboardInterrupt
+
+    def draw(out: Output) -> None:
+        with pytest.raises(KeyboardInterrupt):
+            cancel(out)
+
+    after = show(draw, terminal=True).rsplit("Reading", 1)[1]
+
+    assert ERASE_LINE in after
+    assert SHOW_CURSOR in after
+
+
+def test_a_stage_without_a_total_shows_no_percentage() -> None:
+    def draw(out: Output) -> None:
+        with out.progress() as bar:
+            bar.advance()
+            bar.stage("Running")
+            bar.advance()
+
+    text = show(draw, terminal=True)
+
+    assert "Running" in text
+    assert "%" not in text
+
+
+def test_a_new_stage_replaces_the_last_one() -> None:
+    def draw(out: Output) -> None:
+        with out.progress() as bar:
+            bar.stage("First", 1)
+            bar.stage("Second", 1)
+
+    last_frame = show(draw, terminal=True).rsplit("Second", 1)[0].rsplit(ERASE_LINE, 1)[1]
+
+    assert "First" not in last_frame
+
+
+def test_progress_in_another_encoding_does_not_raise() -> None:
+    def draw(out: Output) -> None:
+        with out.progress() as bar:
+            bar.stage("caf\u00e9 \u4e2d", 1)
+            bar.advance()
+
+    assert "caf\u00e9 ?" in show(draw, terminal=True, encoding="cp1252")
