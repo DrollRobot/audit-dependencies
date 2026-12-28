@@ -8,6 +8,7 @@ dependencies = [
     "packaging>=26.0,<27",
     "rich>=15,<16",
     "tomlkit>=0.13,<1",
+    "pygments>=2.20.0",  # security floor, used by rich
 ]
 
 [dependency-groups]
@@ -137,7 +138,7 @@ filelock = { safe-floor = "4.3.0", used-by = ["pre-commit"] }
 idna = { safe-floor = "3.15", used-by = ["detect-secrets", "mkdocs-material"] }
 jinja2 = { safe-floor = "3.1.6", used-by = ["mkdocs", "mkdocs-material", "mkdocstrings"] }
 markdown = { safe-floor = "3.8.1", used-by = ["mkdocs", "mkdocs-material", "mkdocstrings"] }
-pygments = { safe-floor = "2.20.0", used-by = ["mkdocs-material", "pytest", "pytest-cov"] }
+pygments = { safe-floor = "2.20.0", used-by = ["mkdocs-material", "pytest", "pytest-cov", "rich"] }
 pymdown-extensions = { safe-floor = "11.0.1", used-by = ["mkdocs-material", "mkdocstrings"] }
 pyyaml = { safe-floor = "5.4", used-by = ["detect-secrets", "mkdocs", "mkdocs-material", "mkdocstrings", "pre-commit"] }
 requests = { safe-floor = "2.33.0", used-by = ["detect-secrets", "mkdocs-material"] }
