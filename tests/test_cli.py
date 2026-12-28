@@ -167,3 +167,18 @@ def test_the_bar_is_erased_before_the_cancelled_message(
     before, after = terminal.getvalue().rsplit("Cancelled.", 1)
     assert after == "\n"
     assert before.endswith("\x1b[2K")
+
+
+@pytest.mark.parametrize(("options", "expected"), [([], False), (["--verbose"], True)])
+def test_json_has_vulnerability_details_only_when_verbose(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    options: list[str],
+    expected: bool,
+) -> None:
+    monkeypatch.setattr(cli, "run_audit", fake_run(full_report(), {}))
+
+    cli.main([str(tmp_path), "--format", "json", *options])
+
+    assert ("advisories" in json.loads(capsys.readouterr().out)) is expected

@@ -28,6 +28,7 @@ from audit_dependencies.report import (
     FLOOR_KEPT,
     FLOOR_REMOVABLE,
     FLOOR_REMOVED,
+    STEP_KEPT,
     SUGGESTED,
     Change,
     DirectFinding,
@@ -43,10 +44,6 @@ from audit_dependencies.style import Line, Output, Role, Rows, Span
 RAISE, ADD, REMOVE = "raise", "add", "remove"
 RECORD = dotted(FLOORS)
 NO_LINE = "security floor record"
-KEPT_CHANGES = (
-    "Changes made before the error were kept. Review pyproject.toml and uv.lock before "
-    "committing them."
-)
 VERBOSE_HINT = "Run with --verbose for vulnerability details."
 REVIEW = "review the changes, install the updated uv.lock and run the tests"
 _FLOOR_LABELS = {
@@ -350,7 +347,7 @@ def _print_error(report: Report, out: Output) -> None:
     step = report.error_next_step or AuditError.next_step
     body += ["", (Span("Next step: ", Role.STRONG), clean(step, limit=None))]
     if report.files_changed:
-        body += ["", KEPT_CHANGES]
+        body += ["", STEP_KEPT]
     out.panel("Error", body, Role.BAD)
 
 

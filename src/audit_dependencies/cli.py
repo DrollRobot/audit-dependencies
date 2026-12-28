@@ -12,10 +12,10 @@ from collections.abc import Sequence
 from contextlib import AbstractContextManager, nullcontext
 from pathlib import Path
 
+from audit_dependencies.json_report import render_json
 from audit_dependencies.report import (
     EXIT_ERROR,
     exit_code,
-    render_json,
 )
 from audit_dependencies.runner import NoProgress, Progress, run_audit
 from audit_dependencies.style import Output
@@ -112,7 +112,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     finally:
         transport.close()
     if args.format == "json":
-        print(render_json(report))
+        print(render_json(report, verbose=args.verbose))
     else:
         print_text(report, Output(sys.stdout), verbose=args.verbose)
     return exit_code(report)

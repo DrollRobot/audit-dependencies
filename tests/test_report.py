@@ -1,8 +1,7 @@
-"""Tests for the report: JSON output, safe printing, next steps, and the exit code."""
+"""Tests for the report: safe printing, next steps, and the exit code."""
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 
 import pytest
@@ -20,7 +19,6 @@ from audit_dependencies.report import (
     clean,
     exit_code,
     next_steps,
-    render_json,
 )
 from tests._reports import KEPT, REMOVABLE, REMOVED, floor_report, full_report
 
@@ -107,45 +105,9 @@ def test_kept_and_removed_floors_need_no_step() -> None:
     assert next_steps(floor_report(KEPT, REMOVED)) == []
 
 
-# --- render_json --------------------------------------------------------------------------
-
-
-def test_render_json_holds_the_same_content() -> None:
-    data = json.loads(render_json(full_report()))
-
-    assert data["result"] == "findings"
-    assert data["exit_code"] == 1
-    assert data["next_steps"] == [STEP_APPLY, STEP_DECIDE, STEP_HELD_BACK]
-    assert data["files_changed"] is False
-    assert data["direct"]["findings"][0]["vulnerable_versions"] == [
-        {"version": "25.3", "yanked": True, "advisories": ["GHSA-k", "PYSEC-k"]}
-    ]
-    assert data["transitive"]["findings"][0]["status"] == "decision"
-    assert data["transitive"]["findings"][0]["floor_line"] is None
-    assert data["transitive"]["findings"][0]["add_to"] == []
-    assert data["held_back"][0]["newest"] == "26.1"
-    assert data["advisories"]["GHSA-k"]["summary"] == "Bad [31m thing."
-    assert data["security_floors"] == []
-
-
-def test_render_json_lists_the_security_floors() -> None:
-    data = json.loads(render_json(floor_report(KEPT, REMOVABLE)))
-
-    assert data["security_floors"] == [
-        {
-            "package": "urllib3",
-            "lines": [
-                {"line": "urllib3>=2.6.0", "where": "project.dependencies"},
-                {"line": "urllib3>=2.6.0", "where": "dependency-groups.dev"},
-            ],
-            "status": "kept",
-            "reason": "requests 2.33.0 allows urllib3 2.5.0",
-        },
-        {
-            "package": "idna",
-            "lines": [],
-            "status": "removable",
-            "reason": "no dependency line for idna in pyproject.toml",
-        },
-    ]
-    assert data["next_steps"] == [STEP_APPLY]
+def test_next_steps_name_the_json_fields_they_are_about() -> None:
+    assert '"suggested"' in STEP_APPLY
+    assert '"removable"' in STEP_APPLY
+    assert '"decision"' in STEP_DECIDE
+    assert '"held_back"' in STEP_HELD_BACK
+    assert '"changes"' in STEP_REVIEW

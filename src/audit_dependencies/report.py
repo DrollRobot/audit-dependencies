@@ -1,4 +1,4 @@
-"""Hold the audit's results, print them as JSON, and pick the exit code.
+"""Hold the audit's results, and pick the exit code and the next steps.
 
 Exit codes:
 
@@ -8,21 +8,19 @@ Exit codes:
     1  Findings remain.
     2  Error. The audit could not finish, so it does not report a result.
 
-The JSON lists the next steps: what to do, in order. Errors carry their own next step. This
-guidance belongs in the report, so the docs and the procedures that run this command do not
-repeat it. text_report.py prints the report for people.
+text_report.py prints the report for people, and json_report.py prints it as JSON. The next steps
+are for the JSON, and name its fields. Errors carry their own next step. This guidance belongs in
+the report, so the docs and the procedures that run this command do not repeat it.
 
-Text from advisories and from uv has control characters removed and non-ASCII characters
-replaced before it is printed, so it cannot change the terminal.
+Both reports use clean() on text from advisories and from uv. It removes control characters and
+replaces non-ASCII characters, so the text cannot change the terminal.
 """
 
 from __future__ import annotations
 
-import json
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
 
 from audit_dependencies.checks import LineAudit
 from audit_dependencies.errors import AuditError
@@ -45,19 +43,22 @@ FLOOR_REMOVED = "removed"
 SUMMARY_LIMIT = 200
 _CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
 
-STEP_APPLY = "Run this command with --fix to apply the suggested changes."
+STEP_APPLY = (
+    'Run this command with --fix to apply the findings with status "suggested" and remove the '
+    'security floors with status "removable".'
+)
 STEP_DECIDE = (
-    'Decide what to do about each item marked "Needs a decision". Its note says why it was not '
+    'Decide what to do about each finding with status "decision". Its note says why it was not '
     "fixed."
 )
 STEP_HELD_BACK = (
-    'Decide whether to raise each upper bound listed under "Held back by upper bounds". '
-    "This command never raises them."
+    'Decide whether to raise the upper bound of each line in "held_back". This command never '
+    "raises them."
 )
-STEP_REVIEW = "Review the changes listed above."
+STEP_REVIEW = 'Review the edits in "changes" and the new uv.lock.'
 STEP_TEST = "Install the updated uv.lock and run the project's tests."
 STEP_KEPT = (
-    "The changes listed above were made before the error, and were kept. Review them before "
+    "Changes made before the error were kept. Review pyproject.toml and uv.lock before "
     "committing them."
 )
 
@@ -266,96 +267,3 @@ def clean_block(text: str) -> str:
         The safe text, one cleaned line per input line.
     """
     return "\n".join(clean(line, limit=None) for line in text.splitlines())
-
-
-def render_json(report: Report) -> str:
-    """Render the report as one JSON object.
-
-    Args:
-        report: The report.
-
-    Returns:
-        The JSON text, ASCII only.
-    """
-    code = exit_code(report)
-    data: dict[str, Any] = {
-        "project": str(report.root) if report.root else None,
-        "fix": report.fix,
-        "result": {EXIT_CLEAN: "clean", EXIT_FINDINGS: "findings"}.get(code, "error"),
-        "exit_code": code,
-        "error": clean_block(report.error) if report.error is not None else None,
-        "next_steps": next_steps(report),
-        "files_changed": report.files_changed,
-        "commands": list(report.commands),
-        "changes": [{"where": c.where, "old": c.old, "new": c.new} for c in report.changes],
-        "direct": {
-            "lines_checked": report.lines_checked,
-            "versions_checked": report.versions_checked,
-            "findings": [
-                {
-                    "line": f.audit.line.text,
-                    "where": f.audit.line.where,
-                    "status": f.status,
-                    "new_rule": f.new_text,
-                    "note": f.note,
-                    "vulnerable_versions": [
-                        {
-                            "version": v.release.text,
-                            "yanked": v.release.yanked,
-                            "advisories": list(v.advisories),
-                        }
-                        for v in f.audit.vulnerable
-                    ],
-                }
-                for f in report.direct
-            ],
-        },
-        "transitive": {
-            "checked": report.transitive_checked,
-            "findings": [
-                {
-                    "package": t.package.name,
-                    "version": t.package.version,
-                    "status": t.status,
-                    "floor_line": t.new_text,
-                    "add_to": list(t.targets),
-                    "reason": clean(t.reason, limit=None),
-                    "note": t.note,
-                    "advisories": list(t.advisories),
-                }
-                for t in report.transitive
-            ],
-        },
-        "security_floors": [
-            {
-                "package": f.name,
-                "lines": [{"line": text, "where": where} for text, where in f.lines],
-                "status": f.status,
-                "reason": clean(f.reason, limit=None),
-            }
-            for f in report.floors
-        ],
-        "held_back": [
-            {
-                "line": a.line.text,
-                "where": a.line.where,
-                "newest": a.newest.text if a.newest else None,
-                "newest_allowed": a.newest_allowed.text if a.newest_allowed else None,
-            }
-            for a in report.held_back
-        ],
-        "not_checked": [
-            {"subject": s.subject, "where": s.where, "reason": s.reason} for s in report.skipped
-        ],
-        "unparsable_versions": dict(sorted(report.unparsable.items())),
-        "advisories": {
-            advisory_id: {
-                "aliases": [clean(a) for a in advisory.aliases],
-                "summary": clean(advisory.summary),
-                "withdrawn": advisory.withdrawn,
-                "fixed": [{"package": p, "version": clean(v)} for p, v in advisory.fixed],
-            }
-            for advisory_id, advisory in sorted(report.advisories.items())
-        },
-    }
-    return json.dumps(data, indent=2, ensure_ascii=True)
