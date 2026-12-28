@@ -155,7 +155,8 @@ def _changes(report: Report) -> list[_Row]:
     """List the changes that were made, or that ``--fix`` would make.
 
     With ``--fix`` they come from the edits, not the findings, because a run that stops on an
-    error can have edits that no finding records.
+    error can have edits that no finding records. A stale floor record is not listed when its
+    package gets a new floor, because the record is replaced, not removed.
 
     Args:
         report: The report.
@@ -180,7 +181,10 @@ def _changes(report: Report) -> list[_Row]:
             for where in f.targets
         ]
         removed = [f for f in report.floors if f.status == FLOOR_REMOVABLE]
+    added = {split_rule(new)[0] for old, new, _ in edits if new and old is None}
     for floor in removed:
+        if not floor.lines and floor.name in added:
+            continue
         edits += [(text, None, where) for text, where in floor.lines] or [
             (floor.name, None, NO_LINE)
         ]

@@ -13,6 +13,8 @@ from audit_dependencies.pypi import Release
 from audit_dependencies.report import (
     DECISION,
     FLOOR_KEPT,
+    FLOOR_REMOVABLE,
+    FLOOR_REMOVED,
     SUGGESTED,
     Change,
     DirectFinding,
@@ -174,6 +176,23 @@ def test_the_same_rule_in_two_lists_is_one_change() -> None:
 
     assert "--fix will change 1\n" in text
     assert "project.dependencies, dependency-groups.dependencies\n" in text
+
+
+@pytest.mark.parametrize("fix", [False, True])
+def test_a_floor_that_replaces_a_stale_record_is_one_change(fix: bool) -> None:
+    stale = FloorFinding("urllib3", (), FLOOR_REMOVED if fix else FLOOR_REMOVABLE, "no line")
+    report = floor_report(stale)
+    report.fix = fix
+    if fix:
+        report.changes.append(Change("project.dependencies", None, "urllib3>=2.6.0"))
+    else:
+        finding = urllib3_floor(SUGGESTED, release("2.6.0"), "project.dependencies")
+        report.transitive.append(finding)
+
+    text = plain(report)
+
+    assert "  add  urllib3  >=2.6.0  project.dependencies\n" in text
+    assert "remove" not in text
 
 
 def test_removable_floors_alone_are_clean() -> None:
